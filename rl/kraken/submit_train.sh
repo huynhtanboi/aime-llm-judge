@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
 # Submit RL phase 2 (GRPO on a rollout buffer + evaluation of the checkpoints) as one whole-node Kraken job (devdsk).
 #   rl/kraken/submit_train.sh NAME MODEL ROLLOUT_RUN SETTING ["TRAIN_ARGS"]
-#   e.g. rl/kraken/submit_train.sh louislzh-aime-tr-c-q9b-v1 Qwen3.5-9B louislzh-aime-ro-q9b-v1 C "--epochs 4"
-# env: QUEUE (default o2-ermis-p5en-iad210-novatts: 8 x H200), PRIORITY (NORMAL), NGPU (8), EVAL_N (16), EVAL_LIMIT,
-#      MAX_RESTARTS (3), IMAGE. Never use pulsar queues.
-# Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/NAME/
+#   e.g. rl/kraken/submit_train.sh louislzh-aime-tr-c-q9b-s1 Qwen3.5-9B louislzh-aime-ro-q9b-v1 C "--epochs 1 --seed 1"
+#   Evaluation-only (checkpoints of an earlier training job, under the current evaluation protocol):
+#   TRAIN_JOB=louislzh-aime-tr-c-q9b-v1 rl/kraken/submit_train.sh louislzh-aime-ev-c-q9b-s0 Qwen3.5-9B louislzh-aime-ro-q9b-v1 C
+# env: QUEUE (default o2-ermis-p5en-iad210-novatts: 8 x H200), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (3), IMAGE;
+#      evaluation protocol: EVAL_N (32), EVAL_TASKS (AIME 2024-2026 + 2018-2020), EVAL_TAG (eval32), EVAL_CKPTS, EVAL_LIMIT.
+#      Only sonic and ermis queues; never pulsar.
+# Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/${TRAIN_JOB:-NAME}/
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export NAME=$1 MODEL=$2 ROLLOUT_RUN=$3 SETTING=$4 TRAIN_ARGS=${5:-}
-export QUEUE=${QUEUE:-o2-ermis-p5en-iad210-novatts} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8}
-export EVAL_N=${EVAL_N:-16} EVAL_LIMIT=${EVAL_LIMIT:-} MAX_RESTARTS=${MAX_RESTARTS:-3}
+export NAME=$1 MODEL=$2 ROLLOUT_RUN=$3 SETTING=$4 TRAIN_ARGS=${5:-} TRAIN_JOB=${TRAIN_JOB:-}
+export QUEUE=${QUEUE:-o2-ermis-p5en-iad210-novatts} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-3}
+export EVAL_N=${EVAL_N:-32} EVAL_TAG=${EVAL_TAG:-eval32} EVAL_CKPTS=${EVAL_CKPTS:-} EVAL_LIMIT=${EVAL_LIMIT:-}
+export EVAL_TASKS=${EVAL_TASKS:-"eval=data/problems/aime_2024_2026.jsonl eval18=data/problems/aime_2018_2020.jsonl"}
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
+case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
+for t in $EVAL_TASKS; do [ -f "${t#*=}" ] || { echo "missing eval file ${t#*=}" >&2; exit 1; }; done
 aws s3 ls "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/rollouts/$ROLLOUT_RUN/DONE.json" >/dev/null ||
   { echo "rollout run $ROLLOUT_RUN has no DONE.json" >&2; exit 1; }
+[ -z "$TRAIN_JOB" ] || aws s3 ls "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$TRAIN_JOB/TRAIN_DONE" >/dev/null ||
+  { echo "training job $TRAIN_JOB has no TRAIN_DONE" >&2; exit 1; }
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 [ -n "$CODE_ID" ] || { echo "empty CODE_ID" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${ROLLOUT_RUN} ${SETTING} ${TRAIN_ARGS} ${EVAL_N} ${EVAL_LIMIT} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${ROLLOUT_RUN} ${SETTING} ${TRAIN_ARGS} ${TRAIN_JOB} ${EVAL_N} ${EVAL_TAG} ${EVAL_TASKS} ${EVAL_CKPTS} ${EVAL_LIMIT} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE}' \
   < rl/kraken/train_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac   # non-TAS pools: whole node
-echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL, buffer $ROLLOUT_RUN, setting $SETTING, args: ${TRAIN_ARGS:-none})"
+echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL, buffer $ROLLOUT_RUN, setting $SETTING, args: ${TRAIN_ARGS:-none}, eval $EVAL_TAG n=$EVAL_N${TRAIN_JOB:+, eval-only of $TRAIN_JOB})"
 kraken jobs create -p obsidian -i "/tmp/$NAME.yaml"

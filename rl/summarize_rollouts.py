@@ -46,8 +46,9 @@ def main():
     root = arg if (arg.startswith("s3://") or os.path.isdir(arg)) else f"{EGRESS}/{arg}"
     run = root.rstrip("/").split("/")[-1]
     parts = root.rstrip("/").split("/")
-    if "train" in parts and "eval" in parts:      # .../train/<job>/eval/<ckpt> -> <job>__<ckpt>
-        run = f"{parts[parts.index('train') + 1]}__{parts[-1]}"
+    if "train" in parts and len(parts) >= parts.index("train") + 4:   # .../train/<job>/<tag>/<ckpt>
+        job, tag, ckpt = parts[parts.index("train") + 1:parts.index("train") + 4]
+        run = f"{job}__{ckpt}" if tag == "eval" else f"{job}__{tag}__{ckpt}"
     per_task = {}
     for task, rec in iter_shards(root):
         s = rec["samples"]

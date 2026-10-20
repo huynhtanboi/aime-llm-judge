@@ -11,7 +11,7 @@ containers:
       - |-
         set -euo pipefail
         aws s3 cp s3://agi-dataprep-us-east-1/louislzh/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_train.sh > /tmp/pod_train.sh
-        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" ROLLOUT_RUN="${ROLLOUT_RUN}" SETTING="${SETTING}" TRAIN_ARGS="${TRAIN_ARGS}" EVAL_N="${EVAL_N}" EVAL_LIMIT="${EVAL_LIMIT}" NGPU=${NGPU} bash /tmp/pod_train.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" ROLLOUT_RUN="${ROLLOUT_RUN}" SETTING="${SETTING}" TRAIN_ARGS="${TRAIN_ARGS}" TRAIN_JOB="${TRAIN_JOB}" EVAL_N="${EVAL_N}" EVAL_TAG="${EVAL_TAG}" EVAL_TASKS="${EVAL_TASKS}" EVAL_CKPTS="${EVAL_CKPTS}" EVAL_LIMIT="${EVAL_LIMIT}" NGPU=${NGPU} bash /tmp/pod_train.sh
     environmentVariables:
       - {name: REQUESTER, value: louislzh}
 resourceConfig:

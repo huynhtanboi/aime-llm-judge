@@ -12,8 +12,12 @@ import sys
 
 
 def load(path):
-    with open(path) as f:
-        return {r["id"]: r for r in csv.DictReader(f)}
+    """One per-problem CSV, or several joined with '+' (e.g. the 2024-2026 and 2018-2020 tables of one run)."""
+    rows = {}
+    for p in path.split("+"):
+        with open(p) as f:
+            rows.update({r["id"]: r for r in csv.DictReader(f)})
+    return rows
 
 
 def stats(rows):
@@ -44,7 +48,7 @@ def main():
         run = load(path)
         s = stats(run)
         m, lo, hi, n = paired_ci(base, run)
-        print(f"{path.split('/')[-1][:58]:58s} {s['acc']:6.3f} {s['pass']:8.3f} {s['trunc']:6.3f} {s['acc_finished']:7.3f} {s['tokens']:7.0f}   {m:+.3f} [{lo:+.3f}, {hi:+.3f}] (n={n})")
+        print(f"{path.split('/')[-1].split('+')[0][:58]:58s} {s['acc']:6.3f} {s['pass']:8.3f} {s['trunc']:6.3f} {s['acc_finished']:7.3f} {s['tokens']:7.0f}   {m:+.3f} [{lo:+.3f}, {hi:+.3f}] (n={n})")
 
 
 if __name__ == "__main__":
