@@ -58,7 +58,7 @@ def main():
     if not args.dry_run:
         from vllm import LLM
         llm = LLM(model=args.model, dtype="bfloat16", seed=args.seed, max_model_len=args.max_tokens + 1536,
-                  gpu_memory_utilization=args.gpu_mem, language_model_only=True, enable_prefix_caching=True)
+                  gpu_memory_utilization=args.gpu_mem, language_model_only=True)
 
     for spec in args.task:
         name, path = spec.split("=", 1)
