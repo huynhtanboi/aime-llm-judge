@@ -18,17 +18,29 @@ NG=${NGPU:-8}
 
 aws s3 sync "$S/lbr/models/$MODEL" "$W/models/$MODEL" --only-show-errors &
 aws s3 sync "$EG/rollouts/$ROLLOUT_RUN/train" "$W/rollouts/train" --only-show-errors --exclude '*' --include '*.jsonl.gz' &
+# One venv for training and evaluation: the vLLM 0.30.0 wheelhouse (torch 2.13, transformers 5.18, Triton 3.7.1) plus
+# fla 0.5.2. The image's own env (Triton 3.5.1) cannot train Qwen3.5 on Hopper: fla refuses the gated delta-rule
+# backward there (wrong gradients, fla #640). causal-conv1d is absent, so transformers uses its torch conv1d path.
+if [ ! -x /tmp/vllm_env/bin/python ]; then
+  aws s3 sync "$S/lbr/env/vllm-0.30.0/wheels" /tmp/vllm_wheels --only-show-errors
+  aws s3 sync "$S/aime/env/wheels" /tmp/aime_wheels --only-show-errors
+  python -m venv /tmp/vllm_env && /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels vllm==0.30.0
+  /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels --find-links /tmp/aime_wheels \
+    flash-linear-attention==0.5.2 fla-core==0.5.2
+fi
 wait
 echo "inputs ready $(date -u +%FT%TZ): $(ls "$W/rollouts/train" | wc -l) rollout shards"; nvidia-smi -L || true
+PY=/tmp/vllm_env/bin/python
+export NCCL_DEBUG=WARN
 
 if aws s3 ls "$OUT/TRAIN_DONE" >/dev/null 2>&1; then
   echo "training already finished; fetching checkpoints"
   aws s3 sync "$OUT" "$W/train" --only-show-errors --exclude 'eval/*'
 else
-  python -c "import torch, transformers, fla, causal_conv1d; print('torch', torch.__version__, 'transformers', transformers.__version__, 'gpus', torch.cuda.device_count())"
+  $PY -c "import torch, transformers, triton, fla; print('torch', torch.__version__, 'transformers', transformers.__version__, 'triton', triton.__version__, 'fla', fla.__version__, 'gpus', torch.cuda.device_count())"
   set +e
   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True OMP_NUM_THREADS=8 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 \
-    torchrun --standalone --nproc_per_node "$NG" rl/train_grpo.py --model "$W/models/$MODEL" \
+    $PY -m torch.distributed.run --standalone --nproc_per_node "$NG" rl/train_grpo.py --model "$W/models/$MODEL" \
       --rollouts "$W/rollouts/train/*.jsonl.gz" --setting "$SETTING" --out "$W/train" ${TRAIN_ARGS:-} 2>&1 | tee "$W/train/train.log"
   rc=${PIPESTATUS[0]}
   set -e
@@ -41,10 +53,6 @@ else
 fi
 
 # ----- evaluation of each checkpoint (same prompt and sampling as rl/rollout.py) -----
-if [ ! -x /tmp/vllm_env/bin/python ]; then
-  aws s3 sync "$S/lbr/env/vllm-0.30.0/wheels" /tmp/vllm_wheels --only-show-errors
-  python -m venv /tmp/vllm_env && /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels vllm==0.30.0
-fi
 LIM=(); [ -n "${EVAL_LIMIT:-}" ] && LIM=(--limit "$EVAL_LIMIT")
 for d in "$W"/train/ckpt_epoch*; do
   name=$(basename "$d"); pids=()
