@@ -1,0 +1,22 @@
+# RL phase 2 (GRPO on a fixed rollout buffer) + evaluation of the saved checkpoints, one node.
+# Rendered by rl/kraken/submit_train.sh.
+jobName: ${NAME}
+projectName: Obsidian
+jobPriority: ${PRIORITY}
+containers:
+  - imageUri: ${IMAGE}
+    command: bash
+    args:
+      - -c
+      - |-
+        set -euo pipefail
+        aws s3 cp s3://agi-dataprep-us-east-1/louislzh/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_train.sh > /tmp/pod_train.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" ROLLOUT_RUN="${ROLLOUT_RUN}" SETTING="${SETTING}" TRAIN_ARGS="${TRAIN_ARGS}" EVAL_N="${EVAL_N}" EVAL_LIMIT="${EVAL_LIMIT}" NGPU=${NGPU} bash /tmp/pod_train.sh
+    environmentVariables:
+      - {name: REQUESTER, value: louislzh}
+resourceConfig:
+  queue: ${QUEUE}
+  replicaCount: 1
+  gpuPerReplica: ${NGPU}
+restartConfig: {maxRestarts: ${MAX_RESTARTS}, restartPolicy: All}   # training restarts from scratch unless TRAIN_DONE is on S3
+workloadTaxonomyConfig: {workloadType: training, subtype: sft, role: trainer, runType: dev}   # values as in the LF jobs
