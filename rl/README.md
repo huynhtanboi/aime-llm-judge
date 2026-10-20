@@ -33,6 +33,26 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 - [x] Evaluation of trained checkpoints on AIME 2024-2026 (same job, after training).
 - [ ] Judge labels (GC/SC) for settings A and B.
 
+## Results
+
+Qwen3.5-9B, AIME 2024-2026 (90 problems x 16 rollouts; same prompt, sampling and seeds for every row).
+Buffer `louislzh-aime-ro-q9b-v1`: 812 x 16 rollouts, accuracy 0.692, truncated 0.267; 502 groups mixed (8,032
+rollouts used), 247 all correct, 63 all wrong. Diff = accuracy minus base, 95% paired bootstrap CI over problems
+(`rl/compare_evals.py`).
+
+| model | accuracy | pass@16 | truncated | accuracy if finished | diff |
+|---|---|---|---|---|---|
+| base | 0.503 | 0.789 | 0.429 | 0.882 | |
+| setting C, epoch 1 | 0.541 | 0.833 | 0.388 | 0.883 | +0.037 [+0.008, +0.068] |
+| setting C, epoch 2 | 0.528 | 0.811 | 0.389 | 0.865 | +0.025 [-0.001, +0.051] |
+| setting C, epoch 3 | 0.515 | 0.778 | 0.427 | 0.898 | +0.011 [-0.013, +0.035] |
+| setting C, epoch 4 | 0.524 | 0.800 | 0.421 | 0.904 | +0.020 [-0.002, +0.043] |
+
+Training `louislzh-aime-tr-c-q9b-v1` (128 steps, 40 s/step on 8 x H200): first-step ratios exactly 1; clip fraction
+0.0015 / 0.0054 / 0.011 / 0.017 and k3 KL 0.0004 / 0.0027 / 0.0021 / 0.0036 in epochs 1-4; entropy flat (0.21).
+The epoch-1 gain comes from fewer truncated rollouts (accuracy among finished rollouts is unchanged) and fades over
+the later, more off-policy epochs. One seed only.
+
 ## Trainer
 
 - Old log-probs are recomputed with the initial model before the first update (not taken from vLLM), so the first
