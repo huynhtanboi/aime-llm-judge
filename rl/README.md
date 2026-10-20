@@ -26,6 +26,7 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 
 - [x] Training pool: `rl/data/train_pool.jsonl`, 812 problems, AIME 1983-2017 and 2021-2023 (`rl/build_pool.py`).
 - [x] Phase 1 rollout generation: `rl/rollout.py` + `rl/kraken/` (vLLM 0.30, one process per GPU).
+  Smoke test `louislzh-aime-ro-smoke` (Qwen3.5-4B, 16 + 16 problems x 4) passed on 10/20.
 - [ ] Phase 2 GRPO trainer on the fixed buffer.
 - [ ] Evaluation of trained checkpoints on AIME 2024-2026.
 - [ ] Judge labels (GC/SC) for settings A and B.
@@ -53,12 +54,17 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 | rollouts, checkpoints, eval outputs | `s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/` (pods can write only here) |
 | devdsk | code and small summary tables (`rl/results/`) only |
 
-## Run (devdsk, your own shell)
+## Run (devdsk)
+
+Default queue: `o2-speech-p4-iad-sonic-tas` (one p4d node, 8 x A100 40GB, NORMAL). In a sandboxed agent session
+(`AWS_CONFIG_FILE` under `~/.sbox-session/`), first vend credentials for the profiles
+`kraken-537124963878-ScientistRole-Obsidian-Leviathan-prod-11-us-east-1` (Kraken) and `dataprep` (S3), then run with
+`AWS_PROFILE=dataprep`.
 
 ```bash
 source ~/.lf_env
 cd ~/projects/aime-llm-judge
-# 1. smoke test: Qwen3.5-4B, first 16 problems of each task, 4 rollouts each (~20 min, mostly setup)
+# 1. smoke test: Qwen3.5-4B, first 16 problems of each task, 4 rollouts each (12 min on 10/20, mostly setup)
 rl/kraken/submit_rollout.sh louislzh-aime-ro-smoke Qwen3.5-4B \
   "train=rl/data/train_pool.jsonl eval=data/problems/aime_2024_2026.jsonl" 4 8192 16
 # 2. full buffer: Qwen3.5-9B, 812 training problems + the 90 evaluation problems, 16 rollouts each
