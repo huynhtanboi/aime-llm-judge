@@ -1,0 +1,74 @@
+# RL experiments (Exp4.1)
+
+Question: outcome-reward RL (RLVR) rewards every rollout with a correct final answer, including correct answers
+reached through flawed reasoning. What does the policy learn from those?
+
+Algorithm (Yue): sample G rollouts per training problem from the initial policy once, label each rollout, then run
+GRPO from the same initial model on that fixed buffer under several reward settings.
+
+| label | meaning | needs |
+|---|---|---|
+| IC | final answer wrong (or generation truncated) | rule check |
+| GC | answer right, judge finds no error (C0) | judge |
+| SC | answer right, judge finds an error | judge |
+| AC | answer right, not judged yet | rule check |
+
+| setting | reward 1 | reward 0 | excluded |
+|---|---|---|---|
+| A | GC | IC | SC |
+| B | SC | IC | GC |
+| C (RLVR baseline) | GC + SC (= AC) | IC | none |
+
+Setting C needs no judge, so it is run first; A and B reuse the same buffer once judge labels exist.
+Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
+
+## Status
+
+- [x] Training pool: `rl/data/train_pool.jsonl`, 812 problems, AIME 1983-2017 and 2021-2023 (`rl/build_pool.py`).
+- [x] Phase 1 rollout generation: `rl/rollout.py` + `rl/kraken/` (vLLM 0.30, one process per GPU).
+- [ ] Phase 2 GRPO trainer on the fixed buffer.
+- [ ] Evaluation of trained checkpoints on AIME 2024-2026.
+- [ ] Judge labels (GC/SC) for settings A and B.
+
+## Fixed choices
+
+- Policy: Qwen3.5-9B (main), Qwen3.5-4B (pipeline tests); non-thinking mode, as in `data/solutions/`.
+- Prompt `v1` in `rl/common.py`. The prompt behind `data/solutions/` is not in the repo; v1 reproduces its visible
+  format ("Step k:" blocks, final line `ANSWER: N`).
+- Sampling: temperature 1, top_p 1, no top_k, G = 16, max 8192 new tokens (the cap of the existing samples: every
+  existing sample without an `ANSWER:` line stops at 8192 tokens).
+- Reward check is strict: the last non-empty line must be `ANSWER: <int>` and the generation must have stopped on
+  its own. `judge.py`'s rule (last `\boxed{}`, else last integer) also credits truncated text that happens to end in
+  the right number (3 of 2,880 existing samples).
+- Held out from training: 2024-2026 (main evaluation, `data/problems/aime_2024_2026.jsonl`) and 2018-2020
+  (`data/problems/aime_2018_2020.jsonl`). Dropped: 16 problems whose picture is missing and 2022-II-8 (two accepted
+  answers).
+
+## Where things live
+
+| what | where |
+|---|---|
+| code | this repo; pods get an immutable package `s3://agi-dataprep-us-east-1/louislzh/code/aime-<id>.tar.gz` |
+| model weights | `s3://agi-dataprep-us-east-1/louislzh/lbr/models/<model>` (shared with LBR, read-only) |
+| rollouts, checkpoints, eval outputs | `s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/` (pods can write only here) |
+| devdsk | code and small summary tables (`rl/results/`) only |
+
+## Run (devdsk, your own shell)
+
+```bash
+source ~/.lf_env
+cd ~/projects/aime-llm-judge
+# 1. smoke test: Qwen3.5-4B, first 16 problems of each task, 4 rollouts each (~20 min, mostly setup)
+rl/kraken/submit_rollout.sh louislzh-aime-ro-smoke Qwen3.5-4B \
+  "train=rl/data/train_pool.jsonl eval=data/problems/aime_2024_2026.jsonl" 4 8192 16
+# 2. full buffer: Qwen3.5-9B, 812 training problems + the 90 evaluation problems, 16 rollouts each
+rl/kraken/submit_rollout.sh louislzh-aime-ro-q9b-v1 Qwen3.5-9B \
+  "train=rl/data/train_pool.jsonl eval=data/problems/aime_2024_2026.jsonl" 16 8192
+# watch / summarize
+kraken -p obsidian jobs describe -j louislzh-aime-ro-smoke
+python3 rl/summarize_rollouts.py louislzh-aime-ro-smoke
+```
+
+Output format (one line per problem, gzip jsonl): `{id, gt, prompt_ids, samples: [{sample_idx, text, response_ids,
+finish_reason, n_tokens, pred, answer_ok}]}`. The `eval` task gives the base model's accuracy on the evaluation set
+under exactly the RL prompt and sampling settings.
