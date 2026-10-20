@@ -39,23 +39,46 @@ from common import SETTINGS, outcome_label, read_jsonl_gz  # noqa: E402
 # Buffer and schedule (pure Python; unit-tested on CPU)
 # ---------------------------------------------------------------------------
 
-def load_buffer(paths, setting, labels=None):
-    """Groups with non-zero reward variance: {id, prompt_ids, seqs: [{sample_idx, response_ids, reward, label, adv}]}."""
+def load_buffer(paths, setting, labels=None, paired=False, pair_seed=0):
+    """Groups with non-zero reward variance: {id, prompt_ids, seqs: [{sample_idx, response_ids, reward, label, adv}]}.
+
+    paired: the matched A/B/C design. Only groups that contain GC, SC and IC rollouts are used, and every arm gets the
+    same number of positives per group, k = min(#GC, #SC): A keeps k GC, B keeps k SC, C keeps k drawn from GC+SC.
+    The subsets are drawn with a per-group RNG seeded by pair_seed, so the arms differ only in which positives they
+    reward (and share the same IC negatives).
+    """
     if setting not in SETTINGS:
         raise ValueError(f"unknown setting {setting}")
-    if setting in ("A", "B") and not labels:
-        raise ValueError(f"setting {setting} needs judge labels (--labels)")
+    if (setting in ("A", "B") or paired) and not labels:
+        raise ValueError(f"setting {setting}{' paired' if paired else ''} needs judge labels (--labels)")
     reward_of = SETTINGS[setting]
     groups, stats = [], Counter()
     for path in sorted(paths):
         for rec in read_jsonl_gz(path):
-            seqs = []
+            labelled = []
             for s in rec["samples"]:
                 process_ok = labels.get((rec["id"], s["sample_idx"])) if labels else None
                 label = outcome_label(s["answer_ok"], process_ok)
                 stats["label_" + label] += 1
+                if s["response_ids"]:
+                    labelled.append((label, s))
+            if paired:
+                by = {lab: [s for l, s in labelled if l == lab] for lab in ("GC", "SC", "IC")}
+                k = min(len(by["GC"]), len(by["SC"]))
+                if k == 0 or not by["IC"]:
+                    stats["groups_skipped"] += 1
+                    continue
+                rng = random.Random(f"{pair_seed}:{rec['id']}")
+                gc = sorted(rng.sample(by["GC"], k), key=lambda s: s["sample_idx"])
+                sc = sorted(rng.sample(by["SC"], k), key=lambda s: s["sample_idx"])
+                pos = {"A": gc, "B": sc, "C": sorted(rng.sample(gc + sc, k), key=lambda s: s["sample_idx"])}[setting]
+                keep = {s["sample_idx"] for s in pos} | {s["sample_idx"] for s in by["IC"]}
+                labelled = [(l, s) for l, s in labelled if s["sample_idx"] in keep]
+                stats["pairs_k"] += k
+            seqs = []
+            for label, s in labelled:
                 reward = reward_of.get(label)
-                if reward is None or not s["response_ids"]:
+                if reward is None:
                     continue
                 seqs.append({"sample_idx": s["sample_idx"], "response_ids": s["response_ids"], "reward": reward,
                              "label": label})
@@ -70,6 +93,7 @@ def load_buffer(paths, setting, labels=None):
             groups.append({"id": rec["id"], "prompt_ids": rec["prompt_ids"], "seqs": seqs})
             stats["groups_used"] += 1
             stats["seqs_used"] += len(seqs)
+            stats["positives_used"] += sum(1 for x in seqs if x["reward"] > 0)
     groups.sort(key=lambda g: g["id"])
     return groups, dict(stats)
 
@@ -206,6 +230,8 @@ def main():
     ap.add_argument("--rollouts", required=True, help="glob of rollout shards (train task)")
     ap.add_argument("--setting", default="C", choices=sorted(SETTINGS))
     ap.add_argument("--labels", default=None, help="jsonl {id, sample_idx, process_ok} from the judge (A/B)")
+    ap.add_argument("--paired", action="store_true", help="matched design: groups with GC, SC and IC; k=min(#GC,#SC) positives per arm")
+    ap.add_argument("--pair-seed", type=int, default=0, help="seed of the per-group positive subsampling (same across arms)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--epochs", type=int, default=4)
     ap.add_argument("--groups-per-step", type=int, default=16)
@@ -236,8 +262,10 @@ def main():
         with open(args.labels) as f:
             for line in f:
                 r = json.loads(line)
+                if r.get("judge_error"):
+                    continue          # unjudged: stays AC, which settings A/B exclude and paired mode ignores
                 labels[(r["id"], r["sample_idx"])] = bool(r["process_ok"])
-    groups, stats = load_buffer(glob.glob(args.rollouts), args.setting, labels)
+    groups, stats = load_buffer(glob.glob(args.rollouts), args.setting, labels, args.paired, args.pair_seed)
     log(rank, f"buffer: {stats}")
     if not groups:
         raise SystemExit("no usable groups")

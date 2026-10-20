@@ -1,0 +1,384 @@
+{"id": "1983-I-03", "sample_idx": 2, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 5, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 7, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 1, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 4, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 14, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 9, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 13, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 3, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 8, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 11, "process_ok": false, "num_steps": 11, "errors": [{"type": "E6", "start_step": 4, "span": "(u + 40)(u + 36) = 0"}], "judge_error": null}
+{"id": "1983-I-03", "sample_idx": 15, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 9, "process_ok": true, "num_steps": 17, "errors": [], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 11, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 4, "span": "For $B$ to be the \"notch\", the center $O$ and the point $B$ must be separated by the chord $AC$."}], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 1, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 7, "span": "$BM$ is the altitude to the hypotenuse."}], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 2, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 8, "process_ok": false, "num_steps": 10, "errors": [{"type": "E6", "start_step": 8, "span": "Vector $OM = (6, -2)$. Vector $AC = (2, -6)$. Dot product $12 + 12 = 24 \\neq 0$."}], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 6, "process_ok": false, "num_steps": 15, "errors": [{"type": "E2", "start_step": 6, "span": "Due to symmetry, the distance from $B(0,0)$ to either center will result in the same squared distance."}], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 13, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 2, "span": "Since $BC$ is a chord of the circle and $C$ lies on the circle"}], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1983-I-04", "sample_idx": 14, "process_ok": false, "num_steps": 14, "errors": [{"type": "E1", "start_step": 2, "span": "Since $O$ is the center of a circle passing through $A$, $B$, and $C$"}], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 1, "process_ok": true, "num_steps": 66, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 12, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 5, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 4, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 13, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 14, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 2, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 11, "process_ok": true, "num_steps": 21, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 10, "process_ok": true, "num_steps": 13, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 8, "process_ok": true, "num_steps": 48, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 6, "process_ok": true, "num_steps": 26, "errors": [], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 9, "process_ok": true, "num_steps": 12, "errors": [], "judge_error": null}
+{"id": "1983-I-14", "sample_idx": 6, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-11", "sample_idx": 12, "process_ok": true, "num_steps": 15, "errors": [], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 2, "process_ok": true, "num_steps": 29, "errors": [], "judge_error": null}
+{"id": "1983-I-14", "sample_idx": 1, "process_ok": true, "num_steps": 28, "errors": [], "judge_error": null}
+{"id": "1983-I-14", "sample_idx": 13, "process_ok": false, "num_steps": 4, "errors": [{"type": "E6", "start_step": 3, "span": "implies $z = x^2 - 2wx$"}, {"type": "E6", "start_step": 3, "span": "$vz = 32.5/4 - 22 = 8.125 - 22 = -13.875$"}], "judge_error": null}
+{"id": "1983-I-10", "sample_idx": 7, "process_ok": true, "num_steps": 33, "errors": [], "judge_error": null}
+{"id": "1983-I-14", "sample_idx": 7, "process_ok": false, "num_steps": 17, "errors": [{"type": "E2", "start_step": 3, "span": "$OP$ is a chord of Circle 1."}], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 1, "process_ok": false, "num_steps": 11, "errors": [{"type": "E6", "start_step": 2, "span": "at the point $D$ (which is the midpoint of $AD$)"}, {"type": "E6", "start_step": 3, "span": "y_A^2 - 16 y_A + (16(4) - 25) = 0"}], "judge_error": null}
+{"id": "1983-I-11", "sample_idx": 11, "process_ok": false, "num_steps": 9, "errors": [{"type": "E6", "start_step": 4, "span": "Eq: $-ch/s x + cz = 0 \\Rightarrow x = sz/h$."}], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 4, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 0, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 13, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 2, "span": "This implies that the line $BC$ is tangent to the circle with diameter $OA$."}, {"type": "E5", "start_step": 3, "span": "Thus, for uniqueness, we must have $Δ = 0$."}, {"type": "E6", "start_step": 3, "span": "Check $u=5$: $625 - 225 - 1000 + 625 = 0$."}], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 1, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 7, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 3, "span": "The side length $S$ of $\triangle ABC$ is equal to the sum of the corresponding side lengths of the three similar triangles $t_1, t_2, t_3$."}], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 2, "process_ok": true, "num_steps": 11, "errors": [], "judge_error": null}
+{"id": "1983-I-11", "sample_idx": 2, "process_ok": false, "num_steps": 19, "errors": [{"type": "E6", "start_step": 3, "span": "(2.5s/4, s/4, h/2) = (5s/8, s/4, h/2)"}], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 8, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 2, "span": "This implies the line $BC$ is tangent to the circle $\\mathcal{C}_A$ passing through $A$ and $O$."}, {"type": "E6", "start_step": 2, "span": "Since $-5 \\le y_A \\le 5$, $\\Delta \\ge 0$ for all $y_A \\in [-5, 5]$?"}], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 3, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 2, "span": "Geometrically, these heights sum to the total height $h$ of the large triangle. Thus, $k_1 + k_2 + k_3 = 1$."}], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 12, "process_ok": false, "num_steps": 7, "errors": [{"type": "E5", "start_step": 3, "span": "$s_1 + s_2 + s_3 = a$."}], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 11, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 3, "span": "The geometric arrangement ensures that these three segments partition the side of length $a$ (or segments parallel to sides that add up)."}], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 9, "process_ok": true, "num_steps": 12, "errors": [], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 9, "process_ok": false, "num_steps": 11, "errors": [{"type": "E6", "start_step": 2, "span": "x = 0 or x = 8"}], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 12, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 3, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 5, "process_ok": true, "num_steps": 11, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 15, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 8, "process_ok": false, "num_steps": 10, "errors": [{"type": "E6", "start_step": 9, "span": "If we tried to make $M$ larger, say $650$, then the remaining sum would be $659$ for $11$ numbers"}], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 4, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 6, "span": "The list contains ten numbers other than $68$ and the largest number"}], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 10, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 14, "process_ok": true, "num_steps": 14, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 7, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1983-I-15", "sample_idx": 3, "process_ok": true, "num_steps": 36, "errors": [], "judge_error": null}
+{"id": "1984-I-04", "sample_idx": 13, "process_ok": false, "num_steps": 11, "errors": [{"type": "E4", "start_step": 9, "span": "These 12 numbers include the specific instance of $68$ mentioned in the problem"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 8, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 1, "span": "the condition for equal total areas implies that the line must pass through the centroid (center of mass) of the system of the three circle centers"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 5, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 1, "span": "For a line to divide the total area of multiple circles equally, the line must pass through the centroid of the system formed by the areas of these circles."}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 1, "process_ok": false, "num_steps": 12, "errors": [{"type": "E2", "start_step": 1, "span": "Since $f(d) + f(-d) = π r^2$ (due to symmetry of the circle), this implies either $d_3 = -d_1$ or $d_3 = d_1$."}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 0, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 2, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 2, "span": "complex conjugate roots share the same modulus and have supplementary arguments if we consider symmetry"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 9, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 1, "span": "Thus, the required line must pass through the centroid of the three circle centers."}, {"type": "E2", "start_step": 6, "span": "The area of a segment of a circle cut by a line at distance $d$ from the center is an even function of $d$."}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 13, "process_ok": false, "num_steps": 10, "errors": [{"type": "E5", "start_step": 3, "span": "the line must pass through the midpoint of the segment connecting their centers $C_1$ and $C_3$"}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 1, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 3, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 5, "span": "This satisfies $z^3+w+1=0$ where $w=e^{i 2\\pi/3}$."}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 5, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 12, "process_ok": false, "num_steps": 28, "errors": [{"type": "E2", "start_step": 1, "span": "the only solution where the sum of the fractional areas equals $1.5$ (total 1.5 units) for three identical functions is when each individual term corresponds to the median cut, which happens when all $d_i = 0$"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 4, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 4, "span": "any line passing through the centroid divides the total mass (area) into two equal halves"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 15, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 1, "span": "A line divides a plane figure into two equal areas if and only if it passes through the centroid of the figure."}, {"type": "E2", "start_step": 1, "span": "The area of the disk on one side depends on $|(ax_0 + by_0 + c)/\\sqrt{a^2+b^2}|$."}, {"type": "E2", "start_step": 1, "span": "Thus, we need Area($D_1$)_{side} = Area($D_3$)_{side}."}], "judge_error": null}
+{"id": "1984-I-03", "sample_idx": 10, "process_ok": false, "num_steps": 10, "errors": [{"type": "E1", "start_step": 1, "span": "which are cut off at the corners of \\(\\triangle ABC\\)"}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 7, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 8, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 2, "process_ok": false, "num_steps": 18, "errors": [{"type": "E2", "start_step": 1, "span": "This requires that the line also bisects the first and third circles."}, {"type": "E2", "start_step": 4, "span": "the signed area deviation is $k \\cdot d$"}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 4, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 1, "span": "the left-hand side as the factorization of $x^9 - 1 = 0$"}, {"type": "E2", "start_step": 3, "span": "$|z^6+z^3+1| \\le r^6+r^3+1 = 0$"}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 10, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 14, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 2, "span": "Since $g(x)$ is strictly increasing (area increases monotonically with distance from center), $g(a) = -g(b) \\implies g(a) = g(-b) \\implies a = -b$."}, {"type": "E5", "start_step": 6, "span": "The solution is unique."}, {"type": "E6", "start_step": 6, "span": "Distance from $O_1$ to line: $|12 / \\sqrt{1 + (-24)^2}| = 12/24.02 \\approx 0.5 < 3$."}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 11, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 14, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 7, "process_ok": false, "num_steps": 45, "errors": [{"type": "E2", "start_step": 2, "span": "Actually, a known theorem states that for an odd number of congruent circles, a line that divides the total area in half must pass through the centroid of the centers of the circles."}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 12, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 6, "process_ok": false, "num_steps": 10, "errors": [{"type": "E2", "start_step": 1, "span": "Since the function is smooth and linear around 0, the exact solution for the midpoint plane is indeed when $\\sum d_i = 0$."}], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 9, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 13, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 4, "span": "$z = \\cos(160^\\circ) + i\\sin(160^\\circ) = 2i \\cos(160^\\circ - 180^\\circ/2)$"}], "judge_error": null}
+{"id": "1984-I-06", "sample_idx": 10, "process_ok": false, "num_steps": 11, "errors": [{"type": "E2", "start_step": 1, "span": "So the line MUST pass through the midpoint of the centers of $C_1$ and $C_3$."}, {"type": "E6", "start_step": 1, "span": "$S'(d) = -\frac{r}{\\sqrt{r^2-d^2}} - \frac{r^2-2d^2}{\\sqrt{r^2-d^2}}$."}], "judge_error": null}
+{"id": "1984-I-10", "sample_idx": 1, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-08", "sample_idx": 15, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 3, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 3, "span": "any root must be generated by reflecting $0$ or $4$ across the axes $x=2+5k$ or combining symmetries."}], "judge_error": null}
+{"id": "1984-I-10", "sample_idx": 3, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 6, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 3, "span": "the roots are $4$ and $0$."}, {"type": "E5", "start_step": 3, "span": "The number of roots per period is exactly 2."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 1, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "The roots are exactly $x \\equiv 0 \\pmod{10}$ and $x \\equiv 4 \\pmod{10}$."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 4, "process_ok": false, "num_steps": 11, "errors": [{"type": "E2", "start_step": 4, "span": "the symmetries force the roots to be in the set $S = \\{10k, 10k+4 \\mid k \\in \\mathbb{Z}\\}$"}, {"type": "E5", "start_step": 4, "span": "Let's assume such a function exists (it must, by interpolation)."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 0, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "To minimize the number of roots, we assume there are no other roots generated by the symmetries inside a single period except those forced by the given root $x=0$."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 7, "process_ok": false, "num_steps": 15, "errors": [{"type": "E5", "start_step": 3, "span": "We can construct a function where ONLY these are the roots"}], "judge_error": null}
+{"id": "1984-I-10", "sample_idx": 5, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-10", "sample_idx": 15, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1984-I-10", "sample_idx": 8, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 1, "span": "The possible range of scores is from $0$ (all wrong, $c=0, w=30, u=0 \\Rightarrow s=30-30=0$? No, $s=30+4(0)-30=0$) to $120$ (all correct, $c=30, w=0, u=0 \\Rightarrow s=30+120=150$)."}, {"type": "E6", "start_step": 3, "span": "$\\{119, 124, 129, 134, 139, 140, 145, 150\\}$"}, {"type": "E6", "start_step": 4, "span": "u = 118 - 5(22) = 18"}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 2, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 3, "span": "f(4) = f(2) = f(0) = 0."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 9, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 3, "span": "To minimize the number of roots, we assume these are the only roots."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 10, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "The set of all roots is $S = \\{ 10k \\mid k \\in \\mathbb{Z} \\} \\cup \\{ 10k+4 \\mid k \\in \\mathbb{Z} \\}$."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 13, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "Thus, the minimum number of roots corresponds to this set."}], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 15, "process_ok": false, "num_steps": 8, "errors": [{"type": "E5", "start_step": 3, "span": "So, in the interval $[0, 10)$, the roots are exactly $0$ and $4$."}], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 1, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 8, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 2, "span": "f(4-x) = f(3+x)"}, {"type": "E2", "start_step": 3, "span": "Equal."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 12, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 2, "span": "$f(4) = f(7 - (7-4)) = f(7+1) = f(8)$"}, {"type": "E5", "start_step": 2, "span": "the roots are exactly $0$ and $4$"}], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 5, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 3, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 8, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 7, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 9, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 10, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 13, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 11, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 12, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 2, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 15, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 14, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 4, "span": "$\\cos(C+D)=\\cos(C-D)$ is true."}, {"type": "E6", "start_step": 8, "span": "Wait, $k$ must be integer. $-1 \\le k \\le -1$ (since $k \\le -0.2$). So $k=-1$."}, {"type": "E2", "start_step": 8, "span": "Extend to [5, 10) using symmetry $x \\to 10-x$"}, {"type": "E5", "start_step": 8, "span": "We can construct a function that is zero exactly at these points and nowhere else in a way that maintains the symmetries."}], "judge_error": null}
+{"id": "1984-I-12", "sample_idx": 11, "process_ok": false, "num_steps": 8, "errors": [{"type": "E5", "start_step": 3, "span": "To minimize the number of roots, we assume no other roots exist other than those forced by the symmetries and periodicity."}, {"type": "E2", "start_step": 3, "span": "In every interval of length 10, there are exactly 2 roots."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 0, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 4, "span": "Given the density of composites, it's highly unlikely such a configuration exists beyond small numbers."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 1, "process_ok": false, "num_steps": 7, "errors": [{"type": "E5", "start_step": 5, "span": "We know that 38 is the largest."}], "judge_error": null}
+{"id": "1984-I-13", "sample_idx": 14, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 1, "span": "The sum is less than $2\\pi$, so the cotangent is well-defined."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 3, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 5, "span": "Specifically, for $N > 38$, we have found solutions."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 4, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 4, "span": "It is a known result in number theory related to this specific problem (often found in competitions like AIME)."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 2, "process_ok": false, "num_steps": 9, "errors": [{"type": "E5", "start_step": 3, "span": "Actually, let's just assume the pattern holds and 38 is the last one based on the manual check up to 60."}, {"type": "E2", "start_step": 3, "span": "The sequence of complements for 38 is exactly the set of primes below 38 (specifically 3, 5, 7, 11, 13, 17, 23, 29)."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 7, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "it is highly likely 38 is the largest."}, {"type": "E2", "start_step": 4, "span": "Since 6 is in $C$"}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 5, "process_ok": false, "num_steps": 7, "errors": [{"type": "E5", "start_step": 4, "span": "The logic holds that for any $N > 38$, we can find an odd composite $c$ such that $N-c$ is also an odd composite."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 14, "process_ok": false, "num_steps": 9, "errors": [{"type": "E5", "start_step": 6, "span": "for sufficiently large numbers, the Goldbach-like conjecture variations suggest they can be represented."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 12, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 4, "span": "Eventually, we will hit a composite because the density of primes decreases ($O(N/\\ln N)$) while we are checking a sequence of offsets."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 15, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 4, "span": "The pattern of composites becoming dense enough to cover gaps suggests that after 38, every even number can be represented."}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 0, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 13, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 4, "span": "Since there are infinite odd composites, for any large $2n$, we can likely find a $c_1$ in the set \\{9, 15, 21, 25, \\dots\\} such that the difference is also in the set."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 9, "process_ok": false, "num_steps": 5, "errors": [{"type": "E5", "start_step": 4, "span": "Everything above 38 is representable with small odd composites."}], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 8, "process_ok": true, "num_steps": 4, "errors": [], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 11, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1984-I-14", "sample_idx": 6, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 4, "span": "Generally, as numbers get larger, the probability that $N-c$ is prime for all small $c$ decreases."}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 11, "process_ok": true, "num_steps": 4, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 9, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 1, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 4, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 5, "span": "The $2$ in denominator of $x_2$ cancels with numerator in $x_3$."}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 5, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 5, "span": "$x_7 = 7 / (16 / (5 \\cdot 97)) = 385 \\cdot 97 / 16$"}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 2, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 4, "span": "x_3 = (3 \\cdot 97) / 2 = 3 \\cdot (2/97)^{-1} \\cdot (97/2)"}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 12, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 3, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 5, "span": "the product of the coefficients $1, 2, 3, 4, 5, 6, 7, 8$ is what remains"}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 7, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 8, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 2, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 5, "span": "2000 = 248 \\times 6 + 32"}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 10, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 6, "span": "Num: $x_2(2)^1, x_4(4)=2^2, x_6(8)=2^3, x_8(8 \\cdot 48)=2^3 \\cdot 2^4 = 2^7$."}], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 15, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 5, "span": "$x_5 x_6 = \\left( \\frac{5 \\cdot 3 \\cdot 97}{8} \\right) \\cdot \\left( \\frac{16}{5 \\cdot 97} \\right) = \\frac{16}{8} = 2$?"}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 9, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 8, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 7, "span": "999-1492=-493"}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 5, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 11, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 4, "span": "$S_4 = a_1 + a_2 + a_3 + a_4 = a_1 + a_2 + (a_2 - a_1) + (-a_1) = a_2 - a_1$"}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 13, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 14, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1985-I-01", "sample_idx": 13, "process_ok": true, "num_steps": 17, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 4, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 3, "span": "$S_4 = a_1 + a_2 + (a_2 - a_1) + (-a_1) = a_2 - a_1$."}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 12, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 7, "span": "S_3 = S_4 + a_4"}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 15, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 10, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 7, "span": "Sequence: $-999, 493, -506, 999, -493, 1492$."}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 1, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 3, "span": "Changing an $A_i$ from 3 to 2 increases the error $|A_i - a_i|$ from $3-a_i$ to $2-a_i$."}], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 3, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 3, "span": "$S_4 = a_1 + a_2 + (a_2 - a_1) + (-a_1) = a_2 - a_1$."}, {"type": "E6", "start_step": 6, "span": "$a_4 = 493 - 1492 = -999$"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 4, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1985-I-05", "sample_idx": 7, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 4, "span": "$S_4 = a_1 + a_2 + (a_2 - a_1) + (-a_1) = a_2 - a_1$."}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 7, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 6, "span": "the only candidate to swap with is $x_3$ (the smallest currently in $S_3$)"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 8, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 5, "span": "Since all $a_i > 2.56$, all $a_i - 2 > 0.56$."}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 9, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 1, "span": "$Sum = 18.7 + 6.5 = 25.2$"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 2, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 2, "span": "\\(\\min(d_i, 1-d_i) > 0.4\\)"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 11, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 3, "span": "Since we must keep 5 indices as 3, we will have exactly two indices left as 3 out of the original 7?"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 12, "process_ok": false, "num_steps": 13, "errors": [{"type": "E1", "start_step": 2, "span": "Thus, exactly 5 of the $A_i$ must be $3$ (so $F_i=1$) and 2 of the $A_i$ must be $2$ (so $F_i=0$)."}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 6, "process_ok": false, "num_steps": 22, "errors": [{"type": "E1", "start_step": 2, "span": "the possible integer values for any $A_i$ are either $2$ or $3$"}, {"type": "E6", "start_step": 4, "span": "Notice that $d_4 = 0.29$ and $u_4 = 0.29$."}], "judge_error": null}
+{"id": "1985-I-10", "sample_idx": 13, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 10, "process_ok": false, "num_steps": 24, "errors": [{"type": "E6", "start_step": 2, "span": "If $A_i$ were to be 1 or 4, the error would be at least $1.56$ or $0.19$ respectively"}, {"type": "E6", "start_step": 2, "span": "The maximum possible error if restricted to $\\{2, 3\\}$ is $< 0.5$"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 13, "process_ok": false, "num_steps": 7, "errors": [{"type": "E1", "start_step": 2, "span": "Since $A_i$ must be an integer approximation, the possible values for $A_i$ are 2 or 3."}, {"type": "E6", "start_step": 5, "span": "Note that $e'_i = e_i + 1$."}, {"type": "E6", "start_step": 7, "span": "If we took $k=1$ (sum would be $1 \\times 3 + 6 \\times 2 = 15 \\ne 19$, invalid)."}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 15, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 2, "span": "$\\sum a_i = \\frac{256+261+265+271+279+282+286}{100} = \\frac{1800}{100} = 18$"}, {"type": "E2", "start_step": 3, "span": "So, we definitely do NOT round $a_1$ down to 2, because doing so would result in an error of $0.56$, which is greater than any other possible error configuration"}, {"type": "E6", "start_step": 4, "span": "If any $A_i \\ge 4$, error $\\ge 1.24$"}], "judge_error": null}
+{"id": "1985-I-08", "sample_idx": 14, "process_ok": false, "num_steps": 18, "errors": [{"type": "E6", "start_step": 3, "span": "u_7=0.56, u_6=0.82, ..., u_1=0.56"}], "judge_error": null}
+{"id": "1985-I-10", "sample_idx": 5, "process_ok": false, "num_steps": 11, "errors": [{"type": "E2", "start_step": 4, "span": "The smallest positive value is 1 (from $x$ slightly larger than $1/24$ or similar)."}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 2, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 7, "span": "Since the average score of the top group (14) is strictly greater than the average score of the bottom group (9), it is possible to arrange the individual scores such that all 10 bottom players have scores less than all 15 top players."}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 3, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1985-I-10", "sample_idx": 12, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1985-I-10", "sample_idx": 2, "process_ok": false, "num_steps": 15, "errors": [{"type": "E2", "start_step": 8, "span": "This range can be covered by 100 blocks of 10 integers: $[0, 9], [10, 19], \\dots, [990, 999]$."}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 6, "process_ok": false, "num_steps": 13, "errors": [{"type": "E2", "start_step": 3, "span": "the total points earned by $L$ against $H$ must equal the total points earned by $H$ against $L$"}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 0, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 6, "span": "$k \\ge 10$ (since the 10 lowest are distinct from others"}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 5, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 4, "process_ok": false, "num_steps": 18, "errors": [{"type": "E2", "start_step": 3, "span": "the following relation holds:\n$$ \\frac{d}{a} + \\frac{d}{b} + \\frac{d}{c} = 1 $$"}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 8, "process_ok": false, "num_steps": 11, "errors": [{"type": "E6", "start_step": 10, "span": "Players in $H$ are scoring higher on average than players in $L$."}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 14, "process_ok": true, "num_steps": 11, "errors": [], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 9, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 6, "process_ok": true, "num_steps": 38, "errors": [], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 10, "process_ok": false, "num_steps": 10, "errors": [{"type": "E2", "start_step": 9, "span": "Each player in $L$ gets $4.5$ from internal games."}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 1, "process_ok": true, "num_steps": 33, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 2, "process_ok": false, "num_steps": 19, "errors": [{"type": "E2", "start_step": 2, "span": "Similarly, the segment parallel to side $b$ creates a small triangle near $C$ with ratio $d_b/b$"}, {"type": "E5", "start_step": 2, "span": "Let's trust the formula derived from the centroid case and standard literature (e.g., \"Sum of ratios of parallel segments through a point\")."}, {"type": "E6", "start_step": 6, "span": "Sum = $0.68 + 0.60 + 0.72 = 1.38 + 0.72 = 2.1$?"}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 3, "process_ok": false, "num_steps": 9, "errors": [{"type": "E6", "start_step": 4, "span": "The common factors are $2 \\times 3 \\times 5 = 30$?"}, {"type": "E6", "start_step": 7, "span": "$1/450 = 17/7650$? No."}], "judge_error": null}
+{"id": "1985-I-14", "sample_idx": 11, "process_ok": false, "num_steps": 8, "errors": [{"type": "E5", "start_step": 7, "span": "If the average score of $H$ (5) is less than the average score of $L$ (9), then $L$ cannot be the set of players with the *least* number of points. The players in $H$ would generally have lower scores."}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 9, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 11, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 6, "span": "$510 \\times 425 = (51 \\times 10) \\times (25 \\times 17) = 2550 \\times 17 = 43350$"}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 13, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 8, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 4, "span": "Since MP \\parallel BC, $\\triangle AMP \\sim \\triangle ABC$."}, {"type": "E2", "start_step": 4, "span": "Since PN \\parallel BC, $\\triangle CNP \\sim \\triangle CAB$."}, {"type": "E2", "start_step": 5, "span": "the segment parallel to the base through the centroid has length $s/2$."}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 15, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 1, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 7, "process_ok": false, "num_steps": 13, "errors": [{"type": "E2", "start_step": 1, "span": "So $d_b = b (1 - \\frac{z_P}{h_c})$."}, {"type": "E6", "start_step": 2, "span": "d = \\frac{2}{5/153} = \\frac{306}{5} = 61.2$."}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 2, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 6, "span": "Result: 2194."}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 12, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 3, "span": "This is the harmonic mean of the side lengths divided by 2? No, it's twice the harmonic mean."}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 10, "process_ok": false, "num_steps": 5, "errors": [{"type": "E4", "start_step": 2, "span": "Also, $S = d(P, BC) \\cdot \\frac{a}{2} + d(P, AC) \\cdot \\frac{b}{2} + d(P, AB) \\cdot \\frac{c}{2}$ is incorrect"}, {"type": "E6", "start_step": 5, "span": "Divide by 5: $1/90 + 1/102 + 1/85$?"}], "judge_error": null}
+{"id": "1986-I-09", "sample_idx": 14, "process_ok": false, "num_steps": 4, "errors": [{"type": "E2", "start_step": 2, "span": "Let the segment parallel to $AB$ (side $c$) have length $d$. This segment connects $AB$ and $AC$."}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 4, "process_ok": false, "num_steps": 7, "errors": [{"type": "E1", "start_step": 3, "span": "$N = (100a + 10b + c) + (100a + 10c + b) + (100b + 10c + a) + (100b + 10a + c) + (100c + 10a + b)$"}, {"type": "E6", "start_step": 4, "span": "Coefficient of $a$: $100 + 100 + 1 + 10 + 10 = 221$"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 3, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 2, "span": "Sum $N = (100a + 10b + c) +"}, {"type": "E2", "start_step": 4, "span": "Max possible $N \\approx 122(1) + 212(2) + 221(4) = 122 + 424 + 884 = 1430$"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 7, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 3, "span": "Total $b$: $1 + 100 + 100 + 1 + 10 = 212$.\nLet me re-check the previous calculation for $b$."}, {"type": "E5", "start_step": 4, "span": "Possible $b \\in \\{2, 3, 4, 5, 6\\}$."}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 0, "process_ok": false, "num_steps": 9, "errors": [{"type": "E1", "start_step": 1, "span": "N = (100a + 10b + c) + (100a + 10c + b)"}, {"type": "E5", "start_step": 8, "span": "The solution $(3, 5, 8)$ seems unique."}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 8, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 2, "span": "Coefficient of $a$: $100 + 100 + 1 + 1 + 1 = 203$"}, {"type": "E6", "start_step": 3, "span": "Sum of all 6 permutations ($abc$ included) would be $333(a+b+c)$."}, {"type": "E2", "start_step": 4, "span": "Max possible sum $N_{max} = 222(27) - 199 = 5994 - 199 = 5795$."}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 2, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 3, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 15, "process_ok": false, "num_steps": 3, "errors": [{"type": "E6", "start_step": 2, "span": "$2a + 12 + c = 2a + 12 + 8 = 2a + 20 \\equiv 2a \\equiv 4 \\pmod{10}$"}, {"type": "E6", "start_step": 2, "span": "$122b = 1083 \\implies b = 8.8$"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 13, "process_ok": false, "num_steps": 6, "errors": [{"type": "E1", "start_step": 2, "span": "$N = (100a + 10b + c) + (100a + 10c + b) + (100b + 10c + a) + (100b + 10a + c) + (100c + 10a + b)$"}, {"type": "E2", "start_step": 5, "span": "$a \\equiv 1426 - 90b \\pmod{122}$"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 10, "process_ok": false, "num_steps": 6, "errors": [{"type": "E1", "start_step": 2, "span": "$N = (100a + 10b + c) + (100a + 10c + b) + (100b + 10c + a) + (100b + 10a + c) + (100c + 10a + b) + (100c + 10b + a)$."}, {"type": "E5", "start_step": 4, "span": "Since $106b \\le 713 \\implies b \\le 6$.\nAlso $61a \\ge 61 \\implies 106b \\le 652 \\implies b \\le 6$.\nIf $b=6$: $61a = 713 - 636 = 77$. Not divisible by 61 ($61 \\times 1 = 61, 61 \\times 2 = 122$).\nIf $b=5$: $61a = 713 - 530 = 183$. $183 / 61 = 3$. This works!"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 9, "process_ok": false, "num_steps": 7, "errors": [{"type": "E1", "start_step": 2, "span": "$N = (100a + 10b + c) + (100a + 10c + b) + (100b + 10c + a) + (100b + 10a + c) + (100c + 10a + b) + (100c + 10b + a)$"}, {"type": "E6", "start_step": 5, "span": "$198 / 221 \\approx 0$. So $c$ can be 0?"}, {"type": "E5", "start_step": 5, "span": "Possible $b \\in \\{4, \\dots, 9\\}$.\n$b=4: 106(4)=424 \\implies 61a = 934-424=510$. $510/61 \\approx 8.3$.\n$b=5: 106(5)=530 \\implies 61a = 934-530=404$. $404/61 \\approx 6.6$.\n$b=6: 106(6)=636 \\implies 61a = 934-636=298$. $298/61 \\approx 4.8$.\n$b=7: 106(7)=742 \\implies 61a = 934-742=192$. $192/61 \\approx 3.1$.\nNo integer solution."}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 7, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 1, "span": "Check: $3 = N_{TH} + 1$? Here $4 = 3 + 1$ is false."}, {"type": "E6", "start_step": 5, "span": "the sequence is $T H T H T H TTTTT H$"}], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 11, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 2, "span": "Coefficient of $a$: In $abc$ (1), $acb$ (1), $bca$ (1), $bac$ (1), $cba$ (1). Total = $5$."}, {"type": "E6", "start_step": 4, "span": "Max sum for fixed $a$ is roughly $433$ when $b=9, c=9."}, {"type": "E5", "start_step": 5, "span": "It seems $c=8, a=3, b=5$ is the unique solution."}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 10, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 2, "span": "R_T = R_H + 1 = 5 runs of tails"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 0, "process_ok": false, "num_steps": 23, "errors": [{"type": "E2", "start_step": 3, "span": "Count(Starts with T) = $N_T - (1-y) = N_T - 1 = 9$"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 5, "process_ok": false, "num_steps": 13, "errors": [{"type": "E6", "start_step": 2, "span": "Pairs ending with T: $N_{TH} + N_{TT} = 4 + 5 = 9$"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 11, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 1, "span": "n_H = N(HH) + N(HT)"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 13, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1986-I-10", "sample_idx": 6, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 2, "span": "Coefficients for $a$: $100 + 100 + 1 + 1 + 10 = 212$?"}, {"type": "E6", "start_step": 2, "span": "$cba$: $c$ is units ($1$)"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 14, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 1, "span": "T blocks are followed by H for all of them. So $N_{TH} = b_T$."}, {"type": "E6", "start_step": 2, "span": "$T_1 \\to H_1$ (HT)"}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 8, "process_ok": false, "num_steps": 17, "errors": [{"type": "E2", "start_step": 1, "span": "Transitions: $k$ TH transitions, $k$ HT transitions."}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 12, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 1, "span": "$6 + [c_{15}=H] = 6 + [c_1=H]$"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 5, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 2, "span": "The diagonal connects the origin to the far corner. It touches the 4 edges meeting at the origin and the 4 edges meeting at the far corner."}, {"type": "E4", "start_step": 7, "span": "Let's check the distances with $x=10, y=15, z=5$."}], "judge_error": null}
+{"id": "1986-I-13", "sample_idx": 9, "process_ok": false, "num_steps": 26, "errors": [{"type": "E2", "start_step": 1, "span": "Total number of H's that are not the last element ($h_{not\\_last}$) = $N_{HH} + N_{TH}$."}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 0, "process_ok": true, "num_steps": 28, "errors": [], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 6, "process_ok": false, "num_steps": 27, "errors": [{"type": "E2", "start_step": 4, "span": "for a convex shape like this, the minimum distance between the skew lines occurs within the bounding box"}, {"type": "E6", "start_step": 6, "span": "Cancel one $X$ (since $x \\neq 0$):\n$\\frac{13 X}{(X-20)(2X-45)} = \\frac{20X}{X-20} + \\frac{45X}{2X-45}$"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 8, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 2, "span": "The shortest distance \\(d_x\\) is the projection of \\(vec{b}) onto the unit normal vector:\n\\(d_x = \\frac{|(0)(0) + (y)(z) + (z)(-y)|}{\\sqrt{y^2+z^2}} = 0\\)."}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 1, "process_ok": false, "num_steps": 6, "errors": [{"type": "E1", "start_step": 1, "span": "Specifically, there are three such edges:"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 10, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 2, "span": "4 edges meet vertex A, 4 edges meet vertex G."}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 7, "process_ok": false, "num_steps": 15, "errors": [{"type": "E2", "start_step": 2, "span": "4. Along x-axis: from $(x,0,z)$ to $(x,y,z)$."}, {"type": "E6", "start_step": 4, "span": "$45 \\frac{225u}{225-8u}$."}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 2, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 9, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 3, "span": "Denominator $\\sqrt{y^2+z^2}$ is largest $\\implies d_1$ is smallest."}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 11, "process_ok": false, "num_steps": 3, "errors": [{"type": "E6", "start_step": 2, "span": "So $y=10$"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 14, "process_ok": false, "num_steps": 12, "errors": [{"type": "E4", "start_step": 1, "span": "There are 4 such edges."}, {"type": "E5", "start_step": 4, "span": "Maybe $a=k \\cdot 2, b=k \\cdot 3, c=k \\cdot ?$"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 0, "process_ok": false, "num_steps": 13, "errors": [{"type": "E6", "start_step": 3, "span": "\\sqrt{5,850,000} = \\sqrt{225 \\times 26000} = 15 \\sqrt{260 \\times 100} = 150 \\sqrt{26}"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 12, "process_ok": false, "num_steps": 19, "errors": [{"type": "E2", "start_step": 2, "span": "The edges it does *not* meet are the 4 edges that form the \"other\" face diagonals' connections?"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 4, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 8, "span": "a unique shape exists up to scaling"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 8, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 10, "process_ok": false, "num_steps": 9, "errors": [{"type": "E6", "start_step": 3, "span": "10800 = 4(m_a^2 + m_b^2 - 2 m_a m_b \\cos(\\angle AGB))"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 9, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 12, "process_ok": false, "num_steps": 13, "errors": [{"type": "E2", "start_step": 4, "span": "$|GM| = \frac{1}{2} |AB| = 30$"}, {"type": "E6", "start_step": 4, "span": "So $\\sqrt{D} = \\sqrt{936} \\cdot 1000 = \\sqrt{144 \\cdot 6.5}$? No."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 7, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 2, "span": "Generally, if an interval has length $L$, the number of integers it contains is either $\\lfloor L \\rfloor$ or $\\lceil L \\rceil."}, {"type": "E6", "start_step": 3, "span": "Lower: $654/7 \\approx 93.42$."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 1, "process_ok": false, "num_steps": 9, "errors": [{"type": "E2", "start_step": 2, "span": "If $D \\ge 2$, there are at least 2 integers."}, {"type": "E2", "start_step": 6, "span": "If $q=0$, $n < 56$. Then $f(r) = 2."}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 14, "process_ok": false, "num_steps": 23, "errors": [{"type": "E2", "start_step": 6, "span": "C, G, M_c (midpoint of AB) are collinear? No."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 4, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 3, "span": "If $L \\ge 2$, there are at least 2 integers."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 5, "process_ok": false, "num_steps": 5, "errors": [{"type": "E2", "start_step": 3, "span": "If the interval contains exactly one integer, then $\\lfloor R \rfloor = \\lceil L \rceil$."}, {"type": "E6", "start_step": 4, "span": "$LB = 7*94/6 = 679/6 = 113.16$"}, {"type": "E6", "start_step": 4, "span": "So $UB = \frac{8m+8}{7}$."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 12, "process_ok": false, "num_steps": 14, "errors": [{"type": "E6", "start_step": 3, "span": "$(6n/7, 49n/8n) = (6n/7, 7n/8)$"}], "judge_error": null}
+{"id": "1986-I-14", "sample_idx": 15, "process_ok": false, "num_steps": 23, "errors": [{"type": "E2", "start_step": 9, "span": "specifically at a point corresponding to $s=0.2$ to $0.8$ along the diagonal"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 7, "process_ok": false, "num_steps": 36, "errors": [{"type": "E6", "start_step": 3, "span": "where $\\cos \\phi = \\frac{1}{\\sqrt{10}}$ (from $\\tan \\phi = 1/3$)"}, {"type": "E6", "start_step": 4, "span": "= \\sqrt{\\frac{2a^2 + 4b^2}{4}} = \\sqrt{\\frac{a^2}{2} + b^2}"}, {"type": "E6", "start_step": 30, "span": "In 2D, the cross product magnitude is $|(1)(2k_2) - (1)(k_1)k_2| = |k_1k_2|$"}], "judge_error": null}
+{"id": "1986-I-15", "sample_idx": 6, "process_ok": false, "num_steps": 12, "errors": [{"type": "E2", "start_step": 2, "span": "Let $M_B$ be the midpoint of $AC$. The median from $A$ connects $A$ to $M_B$."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 13, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 1, "span": "$$ \\frac{13}{7} > \\frac{n+k}{n} > \\frac{15}{8} $$"}, {"type": "E2", "start_step": 2, "span": "If an interval has length > 1, it must contain at least \\(\\lfloor \\text{length} \\rfloor\\) integers."}, {"type": "E2", "start_step": 4, "span": "Let $k = \\lceil a \\rceil$. If $k < b$, then $k \\in I$."}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 3, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 6, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 1, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 3, "span": "34^4+324 = g(37)g(29)."}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 0, "process_ok": false, "num_steps": 23, "errors": [{"type": "E6", "start_step": 5, "span": "D(4) = 4^2 - 6(4) + 18 = 16 - 24 + 18 = 20 - 24 + 18 = 14"}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 5, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 2, "process_ok": false, "num_steps": 10, "errors": [{"type": "E6", "start_step": 9, "span": "Intersection: $\\{10, 16, 22, 28, 34, 40, 46, 52, 58\\}$? No, wait."}], "judge_error": null}
+{"id": "1987-I-08", "sample_idx": 14, "process_ok": false, "num_steps": 17, "errors": [{"type": "E2", "start_step": 5, "span": "the length $b-a$ must be at least 1"}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 4, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 9, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 1, "span": "x^4 + (2 \\cdot 3)^4 = x^4 + 6^4?"}, {"type": "E6", "start_step": 1, "span": "A^2 + 4B^2 = A^2 + 4B^2 + 4AB - 4AB = (A+2B)^2 - (2B)^2 + 4AB"}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 10, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 11, "process_ok": false, "num_steps": 5, "errors": [{"type": "E6", "start_step": 3, "span": "$u_{46}$ cancels with $u_{46}$ from the first denominator term."}], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 8, "process_ok": false, "num_steps": 16, "errors": [{"type": "E6", "start_step": 3, "span": "$k=1$: $g(16)g(10)$"}], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 0, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 15, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 3, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 5, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 4, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 2, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 14, "process_ok": false, "num_steps": 9, "errors": [{"type": "E6", "start_step": 6, "span": "Note that $x_i = y_{i+1}$."}, {"type": "E6", "start_step": 6, "span": "= (n^2 - 6n + 18) + 120n + 3258"}], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 7, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 12, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 2, "span": "((x+3)^2 - 9)((x-3)^2 - 9) is incorrect."}], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 6, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 8, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 14, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 13, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1987-I-14", "sample_idx": 13, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 4, "span": "$289+9 = 298$"}, {"type": "E6", "start_step": 4, "span": "$(37^2+9)(29^2+9)$"}, {"type": "E6", "start_step": 6, "span": "The ratio is $\\frac{N}{D} = \\frac{3730 \\cdot 10?}{10} = 3730$"}], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 9, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 11, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 1, "process_ok": false, "num_steps": 20, "errors": [{"type": "E6", "start_step": 3, "span": "In triangle ADB, $\\tan \\theta_1 = \\frac{DB}{AD} = \\frac{h}{3}$"}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 9, "process_ok": false, "num_steps": 4, "errors": [{"type": "E2", "start_step": 2, "span": "The RHS becomes $y \\gcd(x, y)$."}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 6, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 6, "span": "$f(10, 4) = f(4, 10) = \\frac{7}{2} f(10, 4)$"}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 5, "process_ok": false, "num_steps": 20, "errors": [{"type": "E2", "start_step": 4, "span": "But the codomain is integers. So $f(14, 66)$ must be divisible by 33."}, {"type": "E5", "start_step": 7, "span": "So the function is indeed the Least Common Multiple."}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 8, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 10, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 4, "span": "So yes, $f(kx, ky) = k f(x, y)$."}, {"type": "E6", "start_step": 6, "span": "LCM $= 2 \\dot 7 \\dot 4 \\dot 13 = 56 \\dot 13$."}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 13, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 11, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 15, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 0, "process_ok": false, "num_steps": 6, "errors": [{"type": "E5", "start_step": 3, "span": "Since the function values are uniquely determined by the recursive step starting from the base cases"}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 7, "process_ok": false, "num_steps": 17, "errors": [{"type": "E2", "start_step": 4, "span": "f(y, x+y) = \\frac{y}{y+(x+y)} f(y, y+x+2y)"}, {"type": "E5", "start_step": 5, "span": "Thus, $f(x, y) = \\text{lcm}(x, y)$ is the unique solution."}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 4, "process_ok": false, "num_steps": 7, "errors": [{"type": "E5", "start_step": 5, "span": "Given the recursive definition starting from base cases, it should be unique."}], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 14, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 12, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 7, "span": "$P = \\frac{52}{1} \\times \\frac{1}{24} \\times 24 \\times \\frac{1}{10} \\times \\frac{14}{4} \\times \\frac{10}{6} \\times \\frac{6}{2} \\times \\frac{4}{2}$"}], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 2, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 4, "span": "$442^3 = 86351928$"}], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 6, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 7, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-08", "sample_idx": 15, "process_ok": false, "num_steps": 4, "errors": [{"type": "E2", "start_step": 2, "span": "We want $f(14, 52) = f(52, 14)$ by symmetry.\nLet $A = 52, B = 14$. We want $f(52, 14)$.\nUsing $X=52, Y=14$ in $f(X, X-Y) = \\frac{X}{Y} f(X-Y, Y)$:\n$f(52, 52-14) = f(52, 38) = \\frac{52}{14} f(14, 38)$."}], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 9, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1988-I-07", "sample_idx": 12, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 0, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 5, "span": "= 1000000 - 240000 + 19200 - 512 = 759488"}, {"type": "E2", "start_step": 5, "span": "$n = 192 \\equiv -8 \\pmod{1000}$"}, {"type": "E6", "start_step": 5, "span": "So $(50j+42)^3 \\equiv 600j + 600 + 88 \\pmod{1000}$?"}], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 5, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 11, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 3, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 13, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 10, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 3, "span": "The possible values for $n \\pmod{50}$ are $10(4)+2 = 42$ or $10(9)+2 = 92$."}, {"type": "E6", "start_step": 4, "span": "$150j(1684) + 42^3 \\equiv 888 \\pmod{1000}$?"}, {"type": "E6", "start_step": 5, "span": "If $j=-1$, $n = 342$."}, {"type": "E6", "start_step": 6, "span": "$36864 \\times 200 = 7372800$."}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 3, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 0, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 1, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 5, "span": "We determined $n \\equiv 442 \\pmod{500}$"}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 1, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 4, "span": "Total number of segments lying on faces (including edges) = $24 + 72 + 120 = 216$."}], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 15, "process_ok": false, "num_steps": 30, "errors": [{"type": "E6", "start_step": 4, "span": "The only unit digit for $n$ is $8$."}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 6, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 14, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 4, "process_ok": false, "num_steps": 13, "errors": [{"type": "E2", "start_step": 4, "span": "Looking at $n^3 \\equiv 13 \\pmod{125}$, the last digit of $n^3$ must be 3."}, {"type": "E2", "start_step": 8, "span": "So we need the solution $n$ to satisfy $n \\equiv 13 \\pmod{125}$ AND $n \\equiv 0 \\pmod 2."}, {"type": "E2", "start_step": 13, "span": "The congruence $n^3 \\equiv 888 \\pmod{1000}$ has a unique solution modulo 1000 because the function $f(x)=x^3$ is a bijection modulo $p^k$ for odd primes, and for $p=2$, $x \\mapsto x^3$ is a bijection on the set of odd numbers?"}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 5, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1988-I-09", "sample_idx": 12, "process_ok": false, "num_steps": 10, "errors": [{"type": "E6", "start_step": 5, "span": "3(5k)(2)"}, {"type": "E2", "start_step": 8, "span": "The function $f(x) = x^3 \\pmod{125}$ is a bijection on the set of integers coprime to 5? No, let's check derivative."}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 2, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 1, "span": "a truncated cube"}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 4, "process_ok": true, "num_steps": 12, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 10, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 8, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 5, "span": "6 connecting opposite vertices + 3 connecting vertices with one vertex between them"}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 9, "process_ok": true, "num_steps": 10, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 15, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 0, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 14, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 2, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 12, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 13, "process_ok": true, "num_steps": 12, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 4, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 2, "span": "$y + k = 2(x - 2k) + 2x$? No, wait."}], "judge_error": null}
+{"id": "1988-I-10", "sample_idx": 11, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 1, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 7, "span": "The equation derived is $(4x-3y)(3x+4y) = k$."}], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 10, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 6, "process_ok": false, "num_steps": 9, "errors": [{"type": "E6", "start_step": 3, "span": "1) $2x' - y' = 2x - y$"}], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 12, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 2, "span": "2u - v = 2(u + 2v - 2y) - y = 2u + 4v - 4y - y = 2u + 4v - 5y"}], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 11, "process_ok": false, "num_steps": 6, "errors": [{"type": "E2", "start_step": 2, "span": "The curve is the reflection of $C$ across the line $L: 2y - 2x = 0$"}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 1, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 0, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 5, "process_ok": false, "num_steps": 12, "errors": [{"type": "E6", "start_step": 2, "span": "2x' - y' = 2x - 2y"}, {"type": "E6", "start_step": 2, "span": "x' - 2y' - x + 2y = 0"}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 6, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 15, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 4, "span": "Add $12x^2$ to both sides and subtract 25 from both sides:"}, {"type": "E2", "start_step": 5, "span": "Equation 1: $x_0 = x + k$, $y_0 = y + 2k$."}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 7, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 4, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 5, "process_ok": false, "num_steps": 7, "errors": [{"type": "E6", "start_step": 5, "span": "$1024 - 55$"}, {"type": "E6", "start_step": 6, "span": "$2 \times (120 + 210 + 45) + 252 + 10 + 1$"}], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 13, "process_ok": false, "num_steps": 13, "errors": [{"type": "E6", "start_step": 4, "span": "$(4y - 3x)(4y + 3x) = 16y^2 - 9x^2$."}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 2, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 3, "process_ok": false, "num_steps": 8, "errors": [{"type": "E6", "start_step": 2, "span": "x' = 2X_{mid} - x = \\frac{2x + 4y}{5} - x = \\frac{4y - x}{5}"}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 8, "process_ok": false, "num_steps": 5, "errors": [{"type": "E4", "start_step": 1, "span": "any subset of these points can form the vertices of a polygon"}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 13, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 12, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 3, "process_ok": true, "num_steps": 9, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 9, "process_ok": false, "num_steps": 11, "errors": [{"type": "E6", "start_step": 3, "span": "Equation 2: $2x - y = 2x' - y'$"}, {"type": "E6", "start_step": 6, "span": "$5y' = 8x + y \\implies y' = \\frac{8x + y}{5}$"}, {"type": "E6", "start_step": 6, "span": "$15y' - 20x' = 25y \\implies y = \\frac{3y' - 4x'}{5}$"}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 10, "process_ok": true, "num_steps": 7, "errors": [], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 5, "process_ok": false, "num_steps": 7, "errors": [{"type": "E2", "start_step": 5, "span": "We found $2d^2 = S_3 - S_1 = (596+k) - (36+k) = 560$."}], "judge_error": null}
+{"id": "1989-I-02", "sample_idx": 9, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 6, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 2, "process_ok": false, "num_steps": 6, "errors": [{"type": "E6", "start_step": 2, "span": "$(300+k) - (36+k) = a^2 - (a-d)^2 = 2ad - d^2 = 244$"}, {"type": "E6", "start_step": 5, "span": "$(x+2d)^2 - x^2 = 4xd + 4d^2 - x^2$"}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 9, "process_ok": false, "num_steps": 7, "errors": [{"type": "E1", "start_step": 1, "span": "a - d = 36 + k"}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 8, "process_ok": true, "num_steps": 5, "errors": [], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 4, "process_ok": false, "num_steps": 10, "errors": [{"type": "E2", "start_step": 7, "span": "From theory $q_3 - q_2 - (q_2 - q_1) = 2d^2 > 0$."}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 1, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 4, "span": "Since $d$ represents a difference in an arithmetic sequence of integers (derived from integer inputs leading to integer squares), $d$ must be an integer."}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 10, "process_ok": true, "num_steps": 8, "errors": [], "judge_error": null}
+{"id": "1988-I-14", "sample_idx": 14, "process_ok": false, "num_steps": 18, "errors": [{"type": "E6", "start_step": 2, "span": "$2x+y = 2x+4y \\implies y=3y$"}, {"type": "E6", "start_step": 4, "span": "$12x^2 + (-7)xy + (-12)y^2 - 25 = 0$"}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 11, "process_ok": false, "num_steps": 8, "errors": [{"type": "E2", "start_step": 4, "span": "their roots form an arithmetic series: $x, y, z$ are consecutive terms"}], "judge_error": null}
+{"id": "1989-I-07", "sample_idx": 7, "process_ok": true, "num_steps": 6, "errors": [], "judge_error": null}

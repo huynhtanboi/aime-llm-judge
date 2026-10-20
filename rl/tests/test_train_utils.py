@@ -126,3 +126,29 @@ def test_write_hf_checkpoint(tmp_path):
     with pytest.raises(KeyError):
         T.write_hf_checkpoint({"lm_head.weight": torch.ones(4, 2)}, str(src), str(tmp_path / "bad"))
     assert T.checkpoint_name("text_model.layers.3.mlp.up_proj.weight") == "model.language_model.layers.3.mlp.up_proj.weight"
+
+
+def test_paired_buffer(tmp_path):
+    p = tmp_path / "s.jsonl.gz"
+    # q1: 3 GC, 1 SC, 4 IC -> k = 1;  q2: 2 GC, 2 SC, 2 IC -> k = 2;  q3: GC only + IC -> skipped;  q4: no IC -> skipped
+    _shard(p, {"q1": [True] * 4 + [False] * 4, "q2": [True] * 4 + [False] * 2, "q3": [True, True, False],
+               "q4": [True] * 3})
+    labels = {("q1", 0): True, ("q1", 1): True, ("q1", 2): True, ("q1", 3): False,
+              ("q2", 0): True, ("q2", 1): True, ("q2", 2): False, ("q2", 3): False,
+              ("q3", 0): True, ("q3", 1): True, ("q4", 0): True, ("q4", 1): False, ("q4", 2): True}
+    out = {s: T.load_buffer([str(p)], s, labels, paired=True, pair_seed=0) for s in "ABC"}
+    for s, (groups, stats) in out.items():
+        assert [g["id"] for g in groups] == ["q1", "q2"], s
+        assert stats["groups_skipped"] == 2 and stats["positives_used"] == 3 and stats["pairs_k"] == 3
+    a, b, c = (out[s][0] for s in "ABC")
+    for ga, gb, gc_ in zip(a, b, c):
+        pos = lambda g, lab: [x["sample_idx"] for x in g["seqs"] if x["label"] == lab]   # noqa: E731
+        assert len(pos(ga, "GC")) == len(pos(gb, "SC")) and not pos(ga, "SC") and not pos(gb, "GC")
+        assert pos(ga, "IC") == pos(gb, "IC") == pos(gc_, "IC")        # same negatives in every arm
+        assert len([x for x in gc_["seqs"] if x["reward"] > 0]) == len(pos(ga, "GC"))
+        assert set(pos(gb, "SC")) <= {i for i in range(8) if labels.get((gb["id"], i)) is False}
+    # unpaired A on the same data uses q1, q2 and q3 (q3 has GC and IC) with all GC positives
+    ga_all, st = T.load_buffer([str(p)], "A", labels)
+    assert [g["id"] for g in ga_all] == ["q1", "q2", "q3"] and st["positives_used"] == 7
+    with pytest.raises(ValueError):
+        T.load_buffer([str(p)], "C", None, paired=True)
