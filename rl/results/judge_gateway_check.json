@@ -1,0 +1,517 @@
+[
+ {
+  "id": "2026-I-05",
+  "sample_idx": 5,
+  "old": [],
+  "new": [],
+  "num_steps_old": 10,
+  "num_steps_new": 9,
+  "sec": 7.9
+ },
+ {
+  "id": "2026-I-08",
+  "sample_idx": 0,
+  "old": [],
+  "new": [],
+  "num_steps_old": 8,
+  "num_steps_new": 9,
+  "sec": 6.8
+ },
+ {
+  "id": "2025-I-03",
+  "sample_idx": 1,
+  "old": [],
+  "new": [],
+  "num_steps_old": 5,
+  "num_steps_new": 5,
+  "sec": 8.2
+ },
+ {
+  "id": "2025-II-11",
+  "sample_idx": 3,
+  "old": [],
+  "new": [],
+  "num_steps_old": 12,
+  "num_steps_new": 12,
+  "sec": 9.5
+ },
+ {
+  "id": "2026-II-05",
+  "sample_idx": 5,
+  "old": [],
+  "new": [],
+  "num_steps_old": 8,
+  "num_steps_new": 9,
+  "sec": 7.6
+ },
+ {
+  "id": "2026-II-04",
+  "sample_idx": 4,
+  "old": [],
+  "new": [],
+  "num_steps_old": 13,
+  "num_steps_new": 13,
+  "sec": 10.8
+ },
+ {
+  "id": "2026-I-06",
+  "sample_idx": 5,
+  "old": [],
+  "new": [],
+  "num_steps_old": 12,
+  "num_steps_new": 12,
+  "sec": 10.3
+ },
+ {
+  "id": "2026-I-01",
+  "sample_idx": 6,
+  "old": [],
+  "new": [],
+  "num_steps_old": 11,
+  "num_steps_new": 11,
+  "sec": 7.0
+ },
+ {
+  "id": "2026-II-03",
+  "sample_idx": 2,
+  "old": [],
+  "new": [],
+  "num_steps_old": 14,
+  "num_steps_new": 14,
+  "sec": 16.5
+ },
+ {
+  "id": "2026-I-04",
+  "sample_idx": 4,
+  "old": [],
+  "new": [],
+  "num_steps_old": 10,
+  "num_steps_new": 11,
+  "sec": 8.4
+ },
+ {
+  "id": "2025-II-04",
+  "sample_idx": 6,
+  "old": [],
+  "new": [],
+  "num_steps_old": 8,
+  "num_steps_new": 9,
+  "sec": 4.8
+ },
+ {
+  "id": "2026-II-05",
+  "sample_idx": 4,
+  "old": [],
+  "new": [],
+  "num_steps_old": 14,
+  "num_steps_new": 13,
+  "sec": 4.8
+ },
+ {
+  "id": "2025-I-08",
+  "sample_idx": 7,
+  "old": [],
+  "new": [],
+  "num_steps_old": 7,
+  "num_steps_new": 7,
+  "sec": 4.4
+ },
+ {
+  "id": "2026-I-01",
+  "sample_idx": 1,
+  "old": [],
+  "new": [],
+  "num_steps_old": 11,
+  "num_steps_new": 10,
+  "sec": 3.8
+ },
+ {
+  "id": "2025-I-06",
+  "sample_idx": 1,
+  "old": [],
+  "new": [],
+  "num_steps_old": 8,
+  "num_steps_new": 8,
+  "sec": 4.2
+ },
+ {
+  "id": "2026-II-06",
+  "sample_idx": 1,
+  "old": [
+   {
+    "type": "E2",
+    "start_step": 2,
+    "span": "the resulting quadratic in terms of $x$"
+   },
+   {
+    "type": "E2",
+    "start_step": 5,
+    "span": "First contact: The bottom of the circle touches the vertex of the parabola."
+   },
+   {
+    "type": "E6",
+    "start_step": 6,
+    "span": "$v = \frac{40 \\pm \\sqrt{1600 - (1681-K)}}{1/2} = 80 \\pm \\sqrt{6400 - 16(1681-K)}?$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 6,
+    "span": "First contact: The bottom of the circle touches the vertex of the parabola."
+   }
+  ],
+  "num_steps_old": 7,
+  "num_steps_new": 7,
+  "sec": 15.4
+ },
+ {
+  "id": "2026-II-11",
+  "sample_idx": 3,
+  "old": [
+   {
+    "type": "E2",
+    "start_step": 4,
+    "span": "So we need exactly one permutation of $(i,j,k)$ satisfying $(r_k - r_i - r_j)^2 = 4 r_i r_j."
+   },
+   {
+    "type": "E5",
+    "start_step": 8,
+    "span": "Check values at critical points. Likely distinct roots."
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 5,
+    "span": "If the condition holds for one permutation, say involving $r_3$, then $r_3$ satisfies this cubic. The other two roots $r_1, r_2$ do not satisfy it"
+   },
+   {
+    "type": "E5",
+    "start_step": 8,
+    "span": "Likely distinct roots."
+   }
+  ],
+  "num_steps_old": 10,
+  "num_steps_new": 9,
+  "sec": 17.3
+ },
+ {
+  "id": "2025-II-09",
+  "sample_idx": 6,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 3,
+    "span": "Total solutions for $k \\neq 0$ is $14 \\times 10 = 140$."
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 3,
+    "span": "For each non-zero k, there are 5 \u00d7 2 = 10 solutions."
+   }
+  ],
+  "num_steps_old": 7,
+  "num_steps_new": 8,
+  "sec": 6.4
+ },
+ {
+  "id": "2026-I-13",
+  "sample_idx": 4,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 4,
+    "span": "10000 = 19 \\times 503 + 463"
+   },
+   {
+    "type": "E2",
+    "start_step": 4,
+    "span": "where we identify \\(\\omega^j\\) with \\(u\\)"
+   },
+   {
+    "type": "E6",
+    "start_step": 5,
+    "span": "10000 = 19 \\times 502 + 463"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 3,
+    "span": "$N \\pmod p$: $10000 = 19 \\times 503 + 463$"
+   },
+   {
+    "type": "E2",
+    "start_step": 3,
+    "span": "If we interpret the sum over \\(j=0 \\dots M-1\\) as a sum over elements \\(u \\in \\mathbb{F}_p^\\times\\) where we identify \\(\\omega^j\\) with \\(u\\)"
+   }
+  ],
+  "num_steps_old": 19,
+  "num_steps_new": 13,
+  "sec": 21.6
+ },
+ {
+  "id": "2026-II-08",
+  "sample_idx": 7,
+  "old": [
+   {
+    "type": "E5",
+    "start_step": 5,
+    "span": "Yes, $k = 7/10$ is the solution."
+   }
+  ],
+  "new": [
+   {
+    "type": "E5",
+    "start_step": 5,
+    "span": "Yes, $k = 7/10$ is the solution."
+   }
+  ],
+  "num_steps_old": 10,
+  "num_steps_new": 10,
+  "sec": 12.4
+ },
+ {
+  "id": "2026-II-12",
+  "sample_idx": 1,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 2,
+    "span": "$AD = \\sqrt{(-5)^2 - (-9)^2 + (-12)^2}$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 2,
+    "span": "$AD = \\\\sqrt{(-5)^2 - (-9)^2 + (-12)^2}$"
+   }
+  ],
+  "num_steps_old": 7,
+  "num_steps_new": 7,
+  "sec": 15.6
+ },
+ {
+  "id": "2026-II-05",
+  "sample_idx": 1,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 4,
+    "span": "$5 \\cdot (R-5)! \\cdot 2 \\cdot (B-2)! = 4 \\cdot (R-4)! \\cdot 3 \\cdot (B-3)!$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 4,
+    "span": "$5 \\cdot (R-5)! \\cdot 2 \\cdot (B-2)! = 4 \\cdot (R-4)! \\cdot 3 \\cdot (B-3)!$"
+   }
+  ],
+  "num_steps_old": 10,
+  "num_steps_new": 9,
+  "sec": 8.2
+ },
+ {
+  "id": "2025-II-02",
+  "sample_idx": 2,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 5,
+    "span": "Since $n$ must be a positive integer ($n \\ge 1$), we must have $n+2 > 1+2 = 3$."
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 5,
+    "span": "$n+2 > 1+2 = 3$"
+   },
+   {
+    "type": "E2",
+    "start_step": 6,
+    "span": "so $k \\mid 3(13) = 39$ is not strictly correct"
+   }
+  ],
+  "num_steps_old": 7,
+  "num_steps_new": 7,
+  "sec": 10.2
+ },
+ {
+  "id": "2025-II-11",
+  "sample_idx": 6,
+  "old": [
+   {
+    "type": "E2",
+    "start_step": 3,
+    "span": "For each cycle of length $L$ (even), there are exactly 2 perfect matchings."
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 3,
+    "span": "For each cycle of length $L$ (even), the number of perfect matchings in $G_k$?"
+   }
+  ],
+  "num_steps_old": 6,
+  "num_steps_new": 5,
+  "sec": 6.9
+ },
+ {
+  "id": "2025-I-06",
+  "sample_idx": 3,
+  "old": [
+   {
+    "type": "E2",
+    "start_step": 1,
+    "span": "A necessary and sufficient condition for a convex quadrilateral to have an inscribed circle is that the sums of the lengths of opposite sides are equal."
+   },
+   {
+    "type": "E2",
+    "start_step": 6,
+    "span": "$r - s = 12\\sqrt{3}$."
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 1,
+    "span": "A necessary and sufficient condition for a convex quadrilateral to have an inscribed circle is that the sums of the lengths of opposite sides are equal."
+   }
+  ],
+  "num_steps_old": 8,
+  "num_steps_new": 9,
+  "sec": 10.5
+ },
+ {
+  "id": "2026-II-09",
+  "sample_idx": 3,
+  "old": [
+   {
+    "type": "E2",
+    "start_step": 2,
+    "span": "So $S = 0.d_1 d_2 d_3 \\dots$ where $d_m = d(m)$."
+   },
+   {
+    "type": "E2",
+    "start_step": 2,
+    "span": "Even if all subsequent terms were max possible (say 30), the sum of geometric series starting from $k=9$"
+   },
+   {
+    "type": "E6",
+    "start_step": 2,
+    "span": "$d(101)=2$ (prime)."
+   }
+  ],
+  "new": [
+   {
+    "type": "E2",
+    "start_step": 2,
+    "span": "So $S = 0.d_1 d_2 d_3 \\dots$ where $d_m = d(m)$."
+   },
+   {
+    "type": "E5",
+    "start_step": 2,
+    "span": "Even if we assume $d(n)=30$ for all remaining terms, the sum of tail from $k=9$ is bounded by $30 \\sum_{j=8}^\\infty 10^{-j} = 30 \\cdot 10^{-7} / 0.9 \\approx 3.3 \\times 10^{-6}$."
+   }
+  ],
+  "num_steps_old": 4,
+  "num_steps_new": 4,
+  "sec": 23.4
+ },
+ {
+  "id": "2025-I-05",
+  "sample_idx": 4,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 8,
+    "span": "Pairs from $\\{5..8\\}$ summing to 12: None (min 5+6=11, next 5+7=12 -> 2,4,5,7)."
+   }
+  ],
+  "new": [
+   {
+    "type": "E4",
+    "start_step": 8,
+    "span": "Pairs from {5..8} summing to 11: None (min 5+6=11 -> 3,4,5,6). Yes."
+   }
+  ],
+  "num_steps_old": 9,
+  "num_steps_new": 9,
+  "sec": 14.2
+ },
+ {
+  "id": "2026-II-07",
+  "sample_idx": 5,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 3,
+    "span": "$(\\frac{1}{3})^L (\\frac{1}{3})^{L-N_A} = (\\frac{1}{3})^L$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 3,
+    "span": "$(\\frac{1}{3})^L (\\frac{1}{3})^{L-N_A} = (\\frac{1}{3})^L$?"
+   }
+  ],
+  "num_steps_old": 13,
+  "num_steps_new": 8,
+  "sec": 16.2
+ },
+ {
+  "id": "2025-II-12",
+  "sample_idx": 4,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 7,
+    "span": "$S + 9 \\sqrt{S^2 - 10.4 - 5.2} = 20$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 7,
+    "span": "$S + 9 \\sqrt{S^2 - 10.4 - 5.2} = 20$"
+   },
+   {
+    "type": "E6",
+    "start_step": 7,
+    "span": "$\\Delta = 4 + 1604 = 1608$"
+   }
+  ],
+  "num_steps_old": 9,
+  "num_steps_new": 10,
+  "sec": 15.2
+ },
+ {
+  "id": "2026-I-08",
+  "sample_idx": 3,
+  "old": [
+   {
+    "type": "E6",
+    "start_step": 6,
+    "span": "Total valid $(a,b,e)$ triples = $18 \\text{ (for } c) \\times (81 + 81) = 18 \\times 162$"
+   }
+  ],
+  "new": [
+   {
+    "type": "E6",
+    "start_step": 6,
+    "span": "If $b$ even: $e$ must be odd (9 choices), $a$ must be even (9 choices). Total $9 \\times 9 = 81$."
+   }
+  ],
+  "num_steps_old": 7,
+  "num_steps_new": 7,
+  "sec": 9.6
+ }
+]
