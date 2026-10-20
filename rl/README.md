@@ -27,9 +27,25 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 - [x] Training pool: `rl/data/train_pool.jsonl`, 812 problems, AIME 1983-2017 and 2021-2023 (`rl/build_pool.py`).
 - [x] Phase 1 rollout generation: `rl/rollout.py` + `rl/kraken/` (vLLM 0.30, one process per GPU).
   Smoke test `louislzh-aime-ro-smoke` (Qwen3.5-4B, 16 + 16 problems x 4) passed on 10/20.
-- [ ] Phase 2 GRPO trainer on the fixed buffer.
-- [ ] Evaluation of trained checkpoints on AIME 2024-2026.
+- [x] Phase 2 GRPO trainer on the fixed buffer: `rl/train_grpo.py` (FSDP2, one node) + `rl/kraken/submit_train.sh`.
+  Smoke test `louislzh-aime-tr-smoke2` (4B, 7 groups, 4 steps) passed on 10/20: first-step importance ratios exactly 1,
+  saved checkpoints load in vLLM and were evaluated.
+- [x] Evaluation of trained checkpoints on AIME 2024-2026 (same job, after training).
 - [ ] Judge labels (GC/SC) for settings A and B.
+
+## Trainer
+
+- Old log-probs are recomputed with the initial model before the first update (not taken from vLLM), so the first
+  step's ratios are 1; the buffer is never refreshed, so later steps are off-policy, bounded by the PPO clip (0.2).
+- Loss: PPO-clip surrogate, token-mean over the global batch, no KL term (k3 KL to the initial policy is logged);
+  AdamW lr 1e-6, grad clip 1.0, 16 groups per step, 4 epochs over the buffer, checkpoint after each epoch.
+- Environment: the vLLM 0.30.0 wheelhouse (torch 2.13, transformers 5.18, Triton 3.7.1) plus fla 0.5.2
+  (`s3://agi-dataprep-us-east-1/louislzh/aime/env/wheels/`). The image's own env has Triton 3.5.1, under which fla
+  refuses the Qwen3.5 gated delta-rule backward on Hopper GPUs (wrong gradients, fla #640).
+- Checkpoints keep the original HF layout (original shards with the language-model tensors replaced; vision and MTP
+  tensors stay original), so vLLM loads them like the base model.
+- Metrics per step in `train/<job>/metrics.jsonl`: loss, clip_frac, ratio_mean, ratio_max_dev, kl_k3, entropy,
+  grad_norm.
 
 ## Fixed choices
 
@@ -56,8 +72,9 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 
 ## Run (devdsk)
 
-Default queue: `o2-speech-p4-iad-sonic-tas` (one p4d node, 8 x A100 40GB, NORMAL). In a sandboxed agent session
-(`AWS_CONFIG_FILE` under `~/.sbox-session/`), first vend credentials for the profiles
+Rollouts default to `o2-speech-p4-iad-sonic-tas` (one p4d node, 8 x A100 40GB, NORMAL); training defaults to
+`o2-ermis-p5en-iad210-novatts` (one p5en node, 8 x H200). Only sonic and ermis queues, never pulsar. In a sandboxed
+agent session (`AWS_CONFIG_FILE` under `~/.sbox-session/`), first vend credentials for the profiles
 `kraken-537124963878-ScientistRole-Obsidian-Leviathan-prod-11-us-east-1` (Kraken) and `dataprep` (S3), then run with
 `AWS_PROFILE=dataprep`.
 
@@ -73,6 +90,10 @@ rl/kraken/submit_rollout.sh louislzh-aime-ro-q9b-v1 Qwen3.5-9B \
 # watch / summarize
 kraken -p obsidian jobs describe -j louislzh-aime-ro-smoke
 python3 rl/summarize_rollouts.py louislzh-aime-ro-smoke
+# 3. GRPO, setting C, on that buffer (+ evaluation of each epoch's checkpoint, 16 rollouts per eval problem)
+rl/kraken/submit_train.sh louislzh-aime-tr-c-q9b-v1 Qwen3.5-9B louislzh-aime-ro-q9b-v1 C "--epochs 4"
+python3 rl/summarize_rollouts.py \
+  s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/louislzh-aime-tr-c-q9b-v1/eval/ckpt_epoch4
 ```
 
 Output format (one line per problem, gzip jsonl): `{id, gt, prompt_ids, samples: [{sample_idx, text, response_ids,
