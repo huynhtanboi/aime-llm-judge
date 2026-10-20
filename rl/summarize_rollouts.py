@@ -45,6 +45,9 @@ def main():
     arg = sys.argv[1]
     root = arg if (arg.startswith("s3://") or os.path.isdir(arg)) else f"{EGRESS}/{arg}"
     run = root.rstrip("/").split("/")[-1]
+    parts = root.rstrip("/").split("/")
+    if "train" in parts and "eval" in parts:      # .../train/<job>/eval/<ckpt> -> <job>__<ckpt>
+        run = f"{parts[parts.index('train') + 1]}__{parts[-1]}"
     per_task = {}
     for task, rec in iter_shards(root):
         s = rec["samples"]
