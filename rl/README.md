@@ -57,11 +57,28 @@ Training `louislzh-aime-tr-c-q9b-v1` (128 steps, 40 s/step on 8 x H200): first-s
 The epoch-1 gain comes from fewer truncated rollouts (accuracy among finished rollouts is unchanged) and fades over
 the later, more off-policy epochs. One seed only.
 
-### Setting C, 1 epoch, 3 seeds (protocol v2) — running 10/20
+### Setting C, 1 epoch, 3 seeds (protocol v2: 180 problems x 32)
 
-Jobs: `louislzh-aime-tr-c-q9b-s1`, `-s2` (1 epoch, seeds 1 and 2), `louislzh-aime-ev-c-q9b-s0` (seed-0
-checkpoints re-evaluated under v2), `louislzh-aime-ro-q9b-ev32` (base model under v2). Purpose: measure the
-seed-to-seed spread of the C arm before the A/B comparison, which will use the same protocol.
+Jobs `louislzh-aime-tr-c-q9b-s1`, `-s2` (seeds 1, 2; 1 epoch), `louislzh-aime-ev-c-q9b-s0` (seed-0 checkpoints
+re-evaluated), `louislzh-aime-ro-q9b-ev32` (base). Combined 2024-2026 + 2018-2020:
+
+| model | accuracy | pass@32 | truncated | accuracy if finished | diff |
+|---|---|---|---|---|---|
+| base | 0.513 | 0.844 | 0.419 | 0.883 | |
+| C, epoch 1, seed 0 | 0.545 | 0.872 | 0.381 | 0.882 | +0.032 [+0.019, +0.045] |
+| C, epoch 1, seed 1 | 0.540 | 0.861 | 0.388 | 0.882 | +0.027 [+0.014, +0.040] |
+| C, epoch 1, seed 2 | 0.545 | 0.850 | 0.386 | 0.887 | +0.032 [+0.018, +0.045] |
+| C, epoch 2, seed 0 | 0.543 | 0.894 | 0.385 | 0.883 | +0.030 [+0.018, +0.043] |
+| C, epoch 3, seed 0 | 0.530 | 0.850 | 0.405 | 0.890 | +0.016 [+0.003, +0.030] |
+| C, epoch 4, seed 0 | 0.517 | 0.861 | 0.427 | 0.901 | +0.003 [-0.008, +0.015] |
+
+Per set, epoch 1: 2024-2026 base 0.496 -> 0.532 / 0.527 / 0.528; 2018-2020 base 0.531 -> 0.559 / 0.553 / 0.561.
+
+- Seed-to-seed spread of the C arm is 0.005 (training noise); the measurement CI half-width on 180 x 32 is 0.013.
+  An A/B difference below about 0.015 in accuracy will not be resolvable with 3 seeds; process-quality metrics
+  (judge) are the primary comparison.
+- The whole gain is fewer truncations (0.419 -> 0.38); accuracy among finished rollouts is unchanged (0.883 -> 0.882-0.887).
+  Epochs 3-4 over the fixed buffer undo the gain. Protocol for A/B: 1 epoch per arm, 3 seeds.
 
 ## Trainer
 
