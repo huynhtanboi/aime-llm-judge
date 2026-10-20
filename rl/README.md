@@ -35,10 +35,14 @@ Rewards and labels: `rl/common.py` (`SETTINGS`, `outcome_label`, `answer_ok`).
 
 ## Results
 
-Qwen3.5-9B, AIME 2024-2026 (90 problems x 16 rollouts; same prompt, sampling and seeds for every row).
+Evaluation protocol v2 (`eval32`): AIME 2024-2026 (90 problems) + AIME 2018-2020 (90 problems), 32 rollouts each,
+same prompt, sampling and seeds for every row. Protocol v1 (`eval`, used by the first run below): 2024-2026 only, 16
+rollouts. Diff = accuracy minus base, 95% paired bootstrap CI over problems (`rl/compare_evals.py`).
+
 Buffer `louislzh-aime-ro-q9b-v1`: 812 x 16 rollouts, accuracy 0.692, truncated 0.267; 502 groups mixed (8,032
-rollouts used), 247 all correct, 63 all wrong. Diff = accuracy minus base, 95% paired bootstrap CI over problems
-(`rl/compare_evals.py`).
+rollouts used), 247 all correct, 63 all wrong.
+
+### Setting C, seed 0, 4 epochs (protocol v1)
 
 | model | accuracy | pass@16 | truncated | accuracy if finished | diff |
 |---|---|---|---|---|---|
@@ -52,6 +56,12 @@ Training `louislzh-aime-tr-c-q9b-v1` (128 steps, 40 s/step on 8 x H200): first-s
 0.0015 / 0.0054 / 0.011 / 0.017 and k3 KL 0.0004 / 0.0027 / 0.0021 / 0.0036 in epochs 1-4; entropy flat (0.21).
 The epoch-1 gain comes from fewer truncated rollouts (accuracy among finished rollouts is unchanged) and fades over
 the later, more off-policy epochs. One seed only.
+
+### Setting C, 1 epoch, 3 seeds (protocol v2) — running 10/20
+
+Jobs: `louislzh-aime-tr-c-q9b-s1`, `-s2` (1 epoch, seeds 1 and 2), `louislzh-aime-ev-c-q9b-s0` (seed-0
+checkpoints re-evaluated under v2), `louislzh-aime-ro-q9b-ev32` (base model under v2). Purpose: measure the
+seed-to-seed spread of the C arm before the A/B comparison, which will use the same protocol.
 
 ## Trainer
 
