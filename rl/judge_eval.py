@@ -33,7 +33,10 @@ def main():
     args = ap.parse_args()
 
     base = EGRESS.rsplit("/", 1)[0]          # .../aime
-    root = f"{EGRESS}/{args.source}" if "/" not in args.source else f"{base}/{args.source}"
+    if os.path.isdir(args.source):           # local copy (<dir>/<task>/shard_*.jsonl.gz); no S3 credentials needed
+        root = args.source
+    else:
+        root = f"{EGRESS}/{args.source}" if "/" not in args.source else f"{base}/{args.source}"
     out_path = os.path.join(LABEL_DIR, "eval", f"{args.name}__{JUDGE_NAME}.jsonl")
     done = read_labels(out_path)
     problems = {pid: {"problem": p["problem"], "answer": int(p["answer"])} for pid, p in J.load_problems(EVAL_FILES).items()}
