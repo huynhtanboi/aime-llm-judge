@@ -122,8 +122,11 @@ def judge_items(items, problems, out_path, workers=12, per_minute=50, extra=None
                       f"C0 {stats['c0']}, errors {stats['err']}", flush=True)
 
     with ThreadPoolExecutor(workers) as ex:
-        for _ in as_completed([ex.submit(work, it) for it in items]):
-            pass
+        for fut in as_completed([ex.submit(work, it) for it in items]):
+            try:
+                fut.result()
+            except Exception as e:   # e.g. a failed file write; the row is then re-judged on the next run
+                print(f"worker failed: {type(e).__name__}: {str(e)[:200]}", flush=True)
     rows = list(done.values())
     print(f"done: {len(rows)} labels in {out_path}; GC {sum(r['process_ok'] for r in rows)}, "
           f"SC {sum(1 for r in rows if not r['process_ok'] and not r['judge_error'])}, "
