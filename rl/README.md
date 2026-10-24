@@ -146,3 +146,33 @@ python3 rl/summarize_rollouts.py \
 Output format (one line per problem, gzip jsonl): `{id, gt, prompt_ids, samples: [{sample_idx, text, response_ids,
 finish_reason, n_tokens, pred, answer_ok}]}`. The `eval` task gives the base model's accuracy on the evaluation set
 under exactly the RL prompt and sampling settings.
+
+
+## Follow-up experiments (started 10/23)
+
+### Exp 1: remove the "finish your answer" signal
+
+Hypothesis: round-1 arms were indistinguishable because the dominant training signal was finished-vs-truncated
+(42% of base rollouts hit the 8192-token cap), which drowns the process signal. Design: `--exclude-truncated`
+(truncated rollouts take no part; negatives are finished-but-wrong only). The round-1 buffer has only 525 finished-wrong
+rollouts, so the buffer is extended with 32 more base rollouts per problem (`louislzh-aime-ro-q9b-v1x`, seed 1,
+`--sample-offset 16`, sample_idx 16..47). Judge labels: all correct rollouts of groups that contain a finished-wrong
+rollout (`judge_buffer.py <run> --with <run0> --need-finished-wrong`). Then paired A/B/C x 3 seeds with
+`--exclude-truncated --paired`, buffer = both runs.
+
+### Exp 2: multi-round RL
+
+Rounds 2..5 per arm from its own round-1 checkpoint (`louislzh-aime-tr-p{a,b,c}-q9b-s0/ckpt_epoch1`), 1 seed:
+rollout 16 x 812 from the current checkpoint (`louislzh-aime-ro-p<a>-r<k>`, seed k) -> judge correct rollouts of mixed
+groups -> paired training within the arm's own buffer (k = min(#GC, #SC), IC negatives; truncated = wrong, as in RLVR)
+-> training job also evaluates the checkpoint and generates the next round's buffer (`NEXT_ROLLOUT=...`).
+Fresh AdamW state each round. The judge gateway (60 requests/min) bounds the pace: about 5,000 labels per arm-round.
+
+```bash
+# round k (k>=2), arm a in {pa,pb,pc}; prev = louislzh-aime-tr-<a>-r<k-1> (round 1: louislzh-aime-tr-<a>-q9b-s0)
+.venv/bin/python rl/judge_buffer.py /tmp/aime_mr/louislzh-aime-ro-<a>-r<k>          # after downloading the shards
+L=rl/data/labels/louislzh-aime-ro-<a>-r<k>__gpt-5.6-luna.jsonl
+NEXT_ROLLOUT=louislzh-aime-ro-<a>-r<k+1> NEXT_SEED=<k+1> rl/kraken/submit_train.sh louislzh-aime-tr-<a>-r<k> \
+  s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/<prev>/ckpt_epoch1 \
+  louislzh-aime-ro-<a>-r<k> <A|B|C> "--epochs 1 --seed <k> --paired --pair-seed <k> --labels $L"
+```
