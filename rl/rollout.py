@@ -44,6 +44,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=8192)
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sample-offset", type=int, default=0,
+                    help="first sample_idx (a run that extends an earlier buffer of G rollouts uses G)")
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=1)
     ap.add_argument("--limit", type=int, default=None, help="first L problems of each task (smoke tests)")
@@ -90,7 +92,7 @@ def main():
                 samples = []
                 for c in sorted(out.outputs, key=lambda c: c.index):
                     ok = answer_ok(c.text, p["answer"], c.finish_reason)
-                    s = {"sample_idx": c.index, "text": c.text, "response_ids": list(c.token_ids),
+                    s = {"sample_idx": c.index + args.sample_offset, "text": c.text, "response_ids": list(c.token_ids),
                          "finish_reason": c.finish_reason, "n_tokens": len(c.token_ids),
                          "pred": extract_answer_strict(c.text), "answer_ok": ok}
                     if args.logprobs and c.logprobs is not None:

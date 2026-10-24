@@ -1,6 +1,8 @@
 """Judge the answer-correct rollouts of a buffer (GC / SC labels for settings A and B).
 
     python rl/judge_buffer.py louislzh-aime-ro-q9b-v1 [--workers 12] [--per-minute 50] [--retry-failed] [--limit N]
+    python rl/judge_buffer.py /tmp/aime_buf/<run2> --with /tmp/aime_buf/<run1> --need-finished-wrong   # extension run
+    python rl/judge_buffer.py /tmp/aime_buf2/<run> --with /tmp/aime_buf/<run0> --need-finished-wrong   # extension run
 
 Reads the train shards of the rollout run from S3, keeps the groups with both correct and wrong rollouts (the only
 groups GRPO can use) and judges every answer-correct rollout in them with judge.judge_solution (GPT-5.6-luna through
@@ -136,7 +138,9 @@ def judge_items(items, problems, out_path, workers=12, per_minute=50, extra=None
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("run")
+    ap.add_argument("run", help="rollout run to judge (name under rollouts/, or a local dir with <task>/shard_*.jsonl.gz)")
+    ap.add_argument("--with", dest="with_runs", nargs="*", default=[],
+                    help="earlier runs of the same problems (merged per problem when deciding which groups are usable)")
     ap.add_argument("--problems", default=os.path.join(HERE, "data", "train_pool.jsonl"))
     ap.add_argument("--task", default="train")
     ap.add_argument("--workers", type=int, default=12)
@@ -144,33 +148,52 @@ def main():
     ap.add_argument("--limit", type=int, default=None, help="judge at most N rollouts (smoke test)")
     ap.add_argument("--retry-failed", action="store_true")
     ap.add_argument("--all-groups", action="store_true", help="also judge groups where every rollout is correct")
+    ap.add_argument("--need-finished-wrong", action="store_true",
+                    help="only groups with at least one finished (not truncated) wrong rollout (exclude-truncated design)")
     args = ap.parse_args()
 
-    out_path = os.path.join(LABEL_DIR, f"{args.run}__{JUDGE_NAME}.jsonl")
+    run_name = os.path.basename(args.run.rstrip("/"))
+    out_path = os.path.join(LABEL_DIR, f"{run_name}__{JUDGE_NAME}.jsonl")
     done = read_labels(out_path)
     problems = {p["id"]: p for p in load_problems_jsonl(args.problems)}
+
+    def root(r):
+        return r if os.path.isdir(r) else f"{EGRESS}/{r}"
+
+    # per-problem view over the run to judge plus the earlier runs it extends
+    by_id = {}
+    for r in [args.run] + list(args.with_runs):
+        for task, rec in iter_shards(root(r)):
+            if task != args.task:
+                continue
+            g = by_id.setdefault(rec["id"], {"mine": [], "all": []})
+            g["all"] += rec["samples"]
+            if r == args.run:
+                g["mine"] += rec["samples"]
     todo = []
-    n_groups = n_mixed = 0
-    for task, rec in iter_shards(f"{EGRESS}/{args.run}"):
-        if task != args.task:
-            continue
+    n_groups = n_mixed = n_fw = 0
+    for pid, g in by_id.items():
         n_groups += 1
-        oks = [s["answer_ok"] for s in rec["samples"]]
+        oks = [s["answer_ok"] for s in g["all"]]
         mixed = 0 < sum(oks) < len(oks)
+        fw = any((not s["answer_ok"]) and s.get("finish_reason") == "stop" for s in g["all"])
         n_mixed += mixed
+        n_fw += fw
         if not (mixed or (args.all_groups and all(oks))):
             continue
-        for s in rec["samples"]:
+        if args.need_finished_wrong and not fw:
+            continue
+        for s in g["mine"]:
             if not s["answer_ok"]:
                 continue
-            key = (rec["id"], s["sample_idx"])
+            key = (pid, s["sample_idx"])
             if key in done and not (args.retry_failed and done[key].get("judge_error")):
                 continue
-            todo.append((key, rec["id"], s["text"]))
+            todo.append((key, pid, s["text"]))
     todo.sort()
     if args.limit:
         todo = todo[: args.limit]
-    print(f"{n_groups} groups, {n_mixed} mixed", flush=True)
+    print(f"{n_groups} groups, {n_mixed} mixed, {n_fw} with a finished-wrong rollout", flush=True)
     judge_items(todo, problems, out_path, args.workers, args.per_minute)
 
 

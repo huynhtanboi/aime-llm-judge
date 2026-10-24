@@ -152,3 +152,35 @@ def test_paired_buffer(tmp_path):
     assert [g["id"] for g in ga_all] == ["q1", "q2", "q3"] and st["positives_used"] == 7
     with pytest.raises(ValueError):
         T.load_buffer([str(p)], "C", None, paired=True)
+
+
+def _shard2(path, groups, offset=0, truncated=()):
+    """Like _shard, with sample_idx offset and a set of (gid, local_idx) that are length-truncated."""
+    with gzip.open(path, "wt") as f:
+        for gid, oks in groups.items():
+            samples = [{"sample_idx": i + offset, "response_ids": [1, 2, 3 + i], "answer_ok": ok,
+                        "finish_reason": "length" if (gid, i) in truncated else "stop"} for i, ok in enumerate(oks)]
+            f.write(json.dumps({"id": gid, "gt": 1, "prompt_ids": [7, 8], "samples": samples}) + "\n")
+
+
+def test_merge_runs_and_exclude_truncated(tmp_path):
+    p1, p2 = tmp_path / "a.jsonl.gz", tmp_path / "b.jsonl.gz"
+    # run 1: q has 2 correct, 2 wrong (both wrong truncated); run 2 adds 2 correct + 1 finished-wrong + 1 truncated
+    _shard2(p1, {"q": [True, True, False, False]}, truncated={("q", 2), ("q", 3)})
+    _shard2(p2, {"q": [True, True, False, False]}, offset=4, truncated={("q", 3)})
+    groups = T.read_groups([str(p1), str(p2)])
+    assert len(groups) == 1 and [s["sample_idx"] for s in groups[0]["samples"]] == list(range(8))
+    with pytest.raises(ValueError):          # same sample_idx twice -> refuse
+        T.read_groups([str(p1), str(p1)])
+    labels = {("q", 0): True, ("q", 1): False, ("q", 4): True, ("q", 5): False}
+    # with truncated counted as IC: 5 negatives; excluding them: only sample 6 is a negative
+    g_all, st_all = T.load_buffer([str(p1), str(p2)], "C", labels, paired=True)
+    g_fin, st_fin = T.load_buffer([str(p1), str(p2)], "C", labels, paired=True, exclude_truncated=True)
+    neg = lambda g: sorted(s["sample_idx"] for s in g[0]["seqs"] if s["reward"] == 0)   # noqa: E731
+    assert neg(g_all) == [2, 3, 6, 7] and neg(g_fin) == [6]
+    assert st_fin["truncated_excluded"] == 3 and st_fin["pairs_k"] == 2
+    # a group whose only negatives are truncated disappears under exclude_truncated
+    p3 = tmp_path / "c.jsonl.gz"
+    _shard2(p3, {"r": [True, True, False]}, truncated={("r", 2)})
+    _, st = T.load_buffer([str(p3)], "C", {("r", 0): True, ("r", 1): False}, paired=True, exclude_truncated=True)
+    assert st.get("groups_used", 0) == 0 and st["groups_skipped"] == 1
