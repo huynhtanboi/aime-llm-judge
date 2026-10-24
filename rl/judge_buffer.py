@@ -2,7 +2,6 @@
 
     python rl/judge_buffer.py louislzh-aime-ro-q9b-v1 [--workers 12] [--per-minute 50] [--retry-failed] [--limit N]
     python rl/judge_buffer.py /tmp/aime_buf/<run2> --with /tmp/aime_buf/<run1> --need-finished-wrong   # extension run
-    python rl/judge_buffer.py /tmp/aime_buf2/<run> --with /tmp/aime_buf/<run0> --need-finished-wrong   # extension run
 
 Reads the train shards of the rollout run from S3, keeps the groups with both correct and wrong rollouts (the only
 groups GRPO can use) and judges every answer-correct rollout in them with judge.judge_solution (GPT-5.6-luna through
