@@ -55,9 +55,9 @@ def user_content(t):
             f"Correct final answer: {t['gt_answer']}\n\nModel's solution attempt:\n{t['solution']}\n")
 
 
-def call(url, t, args, attempt_budget=5):
+def call(url, t, args, attempt_budget=5, seed_offset=0):
     payload = {"model": args.served_name, "max_tokens": args.max_tokens, "temperature": args.temperature,
-               "top_p": args.top_p, "seed": args.seed,
+               "top_p": args.top_p, "seed": args.seed + seed_offset,
                "messages": [{"role": "system", "content": J.JUDGE_SYSTEM_PROMPT}, {"role": "user", "content": user_content(t)}]}
     if args.chat_kwargs:
         payload["chat_template_kwargs"] = args.chat_kwargs
@@ -99,21 +99,34 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--shard", type=int, default=0)
+    ap.add_argument("--num-shards", type=int, default=1)
+    ap.add_argument("--retry-failed", action="store_true", help="re-judge rows whose previous verdict failed")
+    ap.add_argument("--trunc-retries", type=int, default=2, help="re-sample (new seed) when the output hits max_tokens")
     args = ap.parse_args()
 
     opener = gzip.open if args.tasks.endswith(".gz") else open
     with opener(args.tasks, "rt") as f:
         tasks = [json.loads(l) for l in f if l.strip()]
+    tasks = tasks[args.shard::args.num_shards]
     if args.limit:
         tasks = tasks[: args.limit]
-    done = set()
+    done, kept = set(), []
     if os.path.exists(args.out):
         with open(args.out) as f:
             for line in f:
                 r = json.loads(line)
-                done.add(json.dumps({k: r[k] for k in sorted(r["_key"])}, sort_keys=True) if "_key" in r else None)
+                k = json.dumps({k: r[k] for k in sorted(r["_key"])}, sort_keys=True) if "_key" in r else None
+                if args.retry_failed and r.get("judge_error"):
+                    continue                       # dropped: will be judged again
+                done.add(k)
+                kept.append(line.rstrip("\n"))
+        if args.retry_failed:
+            with open(args.out, "w") as f:
+                f.write("".join(l + "\n" for l in kept))
     todo = [t for t in tasks if json.dumps(t["key"], sort_keys=True) not in done]
-    print(f"{len(tasks)} tasks, {len(todo)} to judge on {len(args.urls)} server(s), chat_kwargs={args.chat_kwargs}", flush=True)
+    print(f"shard {args.shard}/{args.num_shards}: {len(tasks)} tasks, {len(todo)} to judge on {len(args.urls)} server(s), "
+          f"chat_kwargs={args.chat_kwargs}, max_tokens={args.max_tokens}", flush=True)
 
     lock = threading.Lock()
     stats = {"n": 0, "ok": 0, "c0": 0, "err": 0, "trunc": 0, "ptok": 0, "ctok": 0, "t0": time.time()}
@@ -122,11 +135,19 @@ def main():
     def work(i, t):
         url = args.urls[i % len(args.urls)]
         resp, err = call(url, t, args)
+        for k in range(args.trunc_retries):          # output hit max_tokens: sample again with another seed
+            if resp is None or resp["finish_reason"] != "length":
+                break
+            resp2, err2 = call(url, t, args, seed_offset=k + 1)
+            if resp2 is not None:
+                resp, err = resp2, err2
         row = dict(t["key"]); row["_key"] = sorted(t["key"])
         if "ref_process_ok" in t:
             row["ref_process_ok"] = t["ref_process_ok"]
         if resp is None:
             row.update(process_ok=False, num_steps=None, errors=[], judge_error=err)
+        elif resp["finish_reason"] == "length":
+            row.update(process_ok=False, num_steps=None, errors=[], judge_error=f"truncated at {args.max_tokens} tokens")
         else:
             try:
                 v = extract_last_verdict(resp["content"])
@@ -134,6 +155,7 @@ def main():
             except ValueError:
                 row.update(process_ok=False, num_steps=None, errors=[],
                            judge_error=f"unparseable ({resp['finish_reason']}, {len(resp['content'])} chars)")
+        if resp is not None:
             row.update({k: resp[k] for k in ("finish_reason", "prompt_tokens", "completion_tokens", "reasoning_chars")})
         with lock:
             out.write(json.dumps(row, ensure_ascii=False) + "\n"); out.flush()
