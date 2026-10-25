@@ -1,0 +1,131 @@
+"""Build judge task files (jsonl.gz) for the on-cluster judge (rl/judge_vllm.py) and upload them to S3.
+
+    # validation set: 1,000 rollouts already judged by GPT-5.6-luna (500 GC + 500 SC), to measure agreement
+    python rl/make_judge_tasks.py validation --out judge_val_1000
+
+    # production: all answer-correct rollouts of a buffer that still need labels (mixed groups; optional filters)
+    python rl/make_judge_tasks.py buffer /tmp/aime_buf/louislzh-aime-ro-q9b-v1x --with /tmp/aime_buf/louislzh-aime-ro-q9b-v1 \
+        --need-finished-wrong --out judge_v1x
+    python rl/make_judge_tasks.py buffer /tmp/aime_mr/louislzh-aime-ro-pb-r2 --out judge_pb_r2
+
+    # evaluation outputs: first K correct rollouts per problem (process quality)
+    python rl/make_judge_tasks.py eval /tmp/aime_eval/louislzh-aime-tr-pa-q9b-s0 --name pa-s0 --per-problem 8 --out judge_eval_pa_s0
+
+One task per line: {key: {...}, problem_idx, problem, gt_answer, solution, [ref_process_ok, ref_errors]}.
+Uploaded to s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/<out>.jsonl.gz (pods read this bucket).
+"""
+import argparse
+import gzip
+import json
+import os
+import random
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+from common import load_problems_jsonl, read_jsonl_gz  # noqa: E402
+from summarize_rollouts import iter_shards  # noqa: E402
+import judge as J  # noqa: E402
+
+S3_IN = "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in"
+EVAL_FILES = [os.path.join(os.path.dirname(HERE), "data", "problems", f) for f in ("aime_2024_2026.jsonl", "aime_2018_2020.jsonl")]
+
+
+def train_problems():
+    return {p["id"]: {"problem": p["problem"], "answer": int(p["answer"])} for p in load_problems_jsonl(os.path.join(HERE, "data", "train_pool.jsonl"))}
+
+
+def eval_problems():
+    return {pid: {"problem": p["problem"], "answer": int(p["answer"])} for pid, p in J.load_problems(EVAL_FILES).items()}
+
+
+def write_and_upload(tasks, out):
+    path = f"/tmp/{out}.jsonl.gz"
+    with gzip.open(path, "wt") as f:
+        for t in tasks:
+            f.write(json.dumps(t, ensure_ascii=False) + "\n")
+    subprocess.run(["aws", "s3", "cp", path, f"{S3_IN}/{out}.jsonl.gz", "--only-show-errors"], check=True)
+    print(f"{len(tasks)} tasks -> {S3_IN}/{out}.jsonl.gz")
+
+
+def cmd_validation(args):
+    P = train_problems()
+    labels = [json.loads(l) for l in open(os.path.join(HERE, "data", "labels", "louislzh-aime-ro-q9b-v1__gpt-5.6-luna.jsonl"))]
+    labels = [r for r in labels if not r.get("judge_error")]
+    rng = random.Random(args.seed)
+    gc = rng.sample([r for r in labels if r["process_ok"]], args.n // 2)
+    sc = rng.sample([r for r in labels if not r["process_ok"]], args.n - args.n // 2)
+    want = {(r["id"], r["sample_idx"]): r for r in gc + sc}
+    tasks = []
+    for _, rec in iter_shards("/tmp/aime_buf/louislzh-aime-ro-q9b-v1"):
+        for s in rec["samples"]:
+            r = want.get((rec["id"], s["sample_idx"]))
+            if r:
+                tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"]}, "problem_idx": rec["id"],
+                              "problem": P[rec["id"]]["problem"], "gt_answer": P[rec["id"]]["answer"], "solution": s["text"],
+                              "ref_process_ok": r["process_ok"], "ref_errors": r["errors"]})
+    assert len(tasks) == len(want), (len(tasks), len(want))
+    tasks.sort(key=lambda t: (t["key"]["id"], t["key"]["sample_idx"]))
+    write_and_upload(tasks, args.out)
+
+
+def cmd_buffer(args):
+    P = train_problems()
+    by = {}
+    for r in [args.run] + list(args.with_runs):
+        for task, rec in iter_shards(r):
+            if task != "train":
+                continue
+            g = by.setdefault(rec["id"], {"mine": [], "all": []})
+            g["all"] += rec["samples"]
+            if r == args.run:
+                g["mine"] += rec["samples"]
+    tasks = []
+    for pid, g in sorted(by.items()):
+        oks = [s["answer_ok"] for s in g["all"]]
+        if not (0 < sum(oks) < len(oks)):
+            continue
+        if args.need_finished_wrong and not any((not s["answer_ok"]) and s.get("finish_reason") == "stop" for s in g["all"]):
+            continue
+        for s in g["mine"]:
+            if s["answer_ok"]:
+                tasks.append({"key": {"id": pid, "sample_idx": s["sample_idx"]}, "problem_idx": pid, "problem": P[pid]["problem"],
+                              "gt_answer": P[pid]["answer"], "solution": s["text"]})
+    write_and_upload(tasks, args.out)
+
+
+def cmd_eval(args):
+    P = eval_problems()
+    tasks = []
+    for task, rec in iter_shards(args.run):
+        if task not in ("eval", "eval18"):
+            continue
+        kept = 0
+        for s in sorted(rec["samples"], key=lambda s: s["sample_idx"]):
+            if not s["answer_ok"] or kept >= args.per_problem:
+                continue
+            kept += 1
+            tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"], "task": task, "model": args.name},
+                          "problem_idx": rec["id"], "problem": P[rec["id"]]["problem"], "gt_answer": P[rec["id"]]["answer"],
+                          "solution": s["text"]})
+    tasks.sort(key=lambda t: (t["key"]["task"], t["key"]["id"], t["key"]["sample_idx"]))
+    write_and_upload(tasks, args.out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("validation"); a.add_argument("--n", type=int, default=1000); a.add_argument("--seed", type=int, default=0)
+    a.add_argument("--out", required=True); a.set_defaults(func=cmd_validation)
+    b = sub.add_parser("buffer"); b.add_argument("run"); b.add_argument("--with", dest="with_runs", nargs="*", default=[])
+    b.add_argument("--need-finished-wrong", action="store_true"); b.add_argument("--out", required=True); b.set_defaults(func=cmd_buffer)
+    e = sub.add_parser("eval"); e.add_argument("run"); e.add_argument("--name", required=True); e.add_argument("--per-problem", type=int, default=8)
+    e.add_argument("--out", required=True); e.set_defaults(func=cmd_eval)
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
