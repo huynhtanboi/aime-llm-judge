@@ -106,7 +106,10 @@ while :; do
   for u in "${units[@]}"; do
     t=${u% *}; sh=${u#* }
     [ -f "$V/$t.jsonl.gz" ] || aws s3 cp "$IN/$t.jsonl.gz" "$V/$t.jsonl.gz" --only-show-errors
-    [ -f "$V/$t.verdicts.jsonl" ] || aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true   # resume
+    if [ ! -f "$V/$t.verdicts.jsonl" ]; then      # resume: own earlier upload, else a seed (verdicts of stopped workers, devdsk can write there)
+      aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null ||
+        aws s3 cp "$S/aime/judge_seed/$t.verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true
+    fi
     files+=("$V/$t.jsonl.gz"); shs+=("$sh"); names+=("$t")
   done
   echo "judging units: ${units[*]} $(date -u +%FT%TZ)"
