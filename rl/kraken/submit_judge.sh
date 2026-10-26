@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Submit an on-cluster judge job (one whole node).   rl/kraken/submit_judge.sh NAME MODELSHORT "TASKS" [LIMIT]
-#   TASKS may list several task files (space-separated); the job processes shard SHARD of NSHARDS of each, in order.
+#   TASKS may list several task files (space-separated); the job judges shard SHARD of NSHARDS of all of them in one pool.
+#   Persistent worker instead: QUEUE_PREFIX=q1 rl/kraken/submit_judge.sh NAME MODELSHORT "" -> judges every file under
+#   s3://.../aime/judge_in/q1/ as it appears, exits after IDLE_MIN (20) minutes without new files.
 #   MODELSHORT: kimi26 | dsv4 | dsv41 | glm53 | minimax27 | minimax3 | qwen35a3   (model dir, TP and vLLM flags below,
 #               as used by the LBR multi-model runs); TASKS = file name under s3://.../louislzh/aime/judge_in/ (no suffix)
 # env: SHARD (0), NSHARDS (1), THINK (1 = reasoning on [default], 0 = off), TEMP (1.0), MAXTOK (32768), MAXLEN (49152),
@@ -23,14 +25,16 @@ esac
 export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || echo "$OFF")
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
 export QUEUE=${QUEUE:-o2-ermis-p5en-iad210-novatts} PRIORITY=${PRIORITY:-NORMAL} IMAGE=${IMAGE:-$R:louislzh-lbr-v1}
+export QUEUE_PREFIX=${QUEUE_PREFIX:-} IDLE_MIN=${IDLE_MIN:-20}
+[ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
 case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
 for t in $TASKS; do aws s3 ls "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/$t.jsonl.gz" >/dev/null || { echo "no task file $t" >&2; exit 1; }; done
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${QUEUE_PREFIX} ${IDLE_MIN}' \
   < rl/kraken/judge_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
-echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP, tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"
+echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP, ${QUEUE_PREFIX:+queue judge_in/$QUEUE_PREFIX idle-exit ${IDLE_MIN}min }tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"
 kraken jobs create -p obsidian -i "/tmp/$NAME.yaml"

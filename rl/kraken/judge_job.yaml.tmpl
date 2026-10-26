@@ -10,7 +10,7 @@ containers:
       - |-
         set -euo pipefail
         aws s3 cp s3://agi-dataprep-us-east-1/louislzh/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_judge.sh > /tmp/pod_judge.sh
-        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" TP=${TP} TASKS="${TASKS}" VLLM_EXTRA="${VLLM_EXTRA}" CHAT_KWARGS='${CHAT_KWARGS}' MAXTOK=${MAXTOK} MAXLEN=${MAXLEN} TEMP=${TEMP} CONC=${CONC} LIMIT="${LIMIT}" SHARD=${SHARD} NSHARDS=${NSHARDS} NGPU=${NGPU} bash /tmp/pod_judge.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" TP=${TP} TASKS="${TASKS}" VLLM_EXTRA="${VLLM_EXTRA}" CHAT_KWARGS='${CHAT_KWARGS}' MAXTOK=${MAXTOK} MAXLEN=${MAXLEN} TEMP=${TEMP} CONC=${CONC} LIMIT="${LIMIT}" SHARD=${SHARD} NSHARDS=${NSHARDS} NGPU=${NGPU} QUEUE_PREFIX="${QUEUE_PREFIX}" IDLE_MIN=${IDLE_MIN} bash /tmp/pod_judge.sh
     environmentVariables:
       - {name: REQUESTER, value: louislzh}
 resourceConfig:

@@ -1,10 +1,13 @@
 """On-cluster LLM judge: send judge prompts (same system prompt and user format as judge.py) to vLLM servers.
 
-    python rl/judge_vllm.py --tasks tasks.jsonl.gz --out verdicts.jsonl --urls http://127.0.0.1:8100 [http://...] \
-        --chat-kwargs '{"thinking": true}' --concurrency 64 --max-tokens 16384 --temperature 1.0
+    python rl/judge_vllm.py --tasks a.jsonl.gz [b.jsonl.gz ...] --out-dir /tmp/judge --urls http://127.0.0.1:8100 [...] \
+        --chat-kwargs '{"thinking": true}' --concurrency 64 --max-tokens 32768 --temperature 1.0
 
-Output: one line per task, {**key, process_ok, num_steps, errors, judge_error, finish_reason, prompt_tokens,
-completion_tokens, reasoning_chars[, ref_process_ok]}. Resumable: keys already in --out are skipped.
+All task files are judged in ONE request pool (so the GPUs stay busy until the very last request instead of idling in
+a tail at the end of every file); verdicts are written per file to <out-dir>/<task>.verdicts.jsonl, where <task> is the
+file name without .jsonl.gz. Row: {**key, process_ok, num_steps, errors, judge_error, finish_reason, prompt_tokens,
+completion_tokens, reasoning_chars[, ref_process_ok]}. Resumable: keys already in a verdicts file are skipped
+(--retry-failed re-judges rows whose previous verdict failed).
 """
 import argparse
 import gzip
@@ -85,10 +88,36 @@ def call(url, t, args, attempt_budget=5, seed_offset=0):
     return None, f"request failed: {last}"
 
 
+def task_name(path):
+    base = os.path.basename(path)
+    for suf in (".jsonl.gz", ".jsonl"):
+        if base.endswith(suf):
+            return base[: -len(suf)]
+    return base
+
+
+def load_done(path, retry_failed):
+    """Keys already judged in a verdicts file; with retry_failed, failed rows are dropped from the file."""
+    done, kept = set(), []
+    if not os.path.exists(path):
+        return done
+    with open(path) as f:
+        for line in f:
+            r = json.loads(line)
+            if retry_failed and r.get("judge_error"):
+                continue
+            done.add(json.dumps({k: r[k] for k in sorted(r["_key"])}, sort_keys=True))
+            kept.append(line.rstrip("\n"))
+    if retry_failed:
+        with open(path, "w") as f:
+            f.write("".join(l + "\n" for l in kept))
+    return done
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tasks", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--tasks", nargs="+", required=True, help="one or more task files (.jsonl[.gz])")
+    ap.add_argument("--out-dir", required=True, help="verdicts go to <out-dir>/<task>.verdicts.jsonl")
     ap.add_argument("--urls", nargs="+", required=True)
     ap.add_argument("--served-name", default="judge")
     ap.add_argument("--chat-kwargs", type=json.loads, default=None)
@@ -98,41 +127,37 @@ def main():
     ap.add_argument("--top-p", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--timeout", type=int, default=3600)
-    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--limit", type=int, default=None, help="per task file")
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=1)
     ap.add_argument("--retry-failed", action="store_true", help="re-judge rows whose previous verdict failed")
     ap.add_argument("--trunc-retries", type=int, default=2, help="re-sample (new seed) when the output hits max_tokens")
     args = ap.parse_args()
 
-    opener = gzip.open if args.tasks.endswith(".gz") else open
-    with opener(args.tasks, "rt") as f:
-        tasks = [json.loads(l) for l in f if l.strip()]
-    tasks = tasks[args.shard::args.num_shards]
-    if args.limit:
-        tasks = tasks[: args.limit]
-    done, kept = set(), []
-    if os.path.exists(args.out):
-        with open(args.out) as f:
-            for line in f:
-                r = json.loads(line)
-                k = json.dumps({k: r[k] for k in sorted(r["_key"])}, sort_keys=True) if "_key" in r else None
-                if args.retry_failed and r.get("judge_error"):
-                    continue                       # dropped: will be judged again
-                done.add(k)
-                kept.append(line.rstrip("\n"))
-        if args.retry_failed:
-            with open(args.out, "w") as f:
-                f.write("".join(l + "\n" for l in kept))
-    todo = [t for t in tasks if json.dumps(t["key"], sort_keys=True) not in done]
-    print(f"shard {args.shard}/{args.num_shards}: {len(tasks)} tasks, {len(todo)} to judge on {len(args.urls)} server(s), "
-          f"chat_kwargs={args.chat_kwargs}, max_tokens={args.max_tokens}", flush=True)
+    os.makedirs(args.out_dir, exist_ok=True)
+    todo, outs, per_file = [], {}, {}
+    for path in args.tasks:
+        name = task_name(path)
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt") as f:
+            tasks = [json.loads(l) for l in f if l.strip()]
+        tasks = tasks[args.shard::args.num_shards]
+        if args.limit:
+            tasks = tasks[: args.limit]
+        vpath = os.path.join(args.out_dir, f"{name}.verdicts.jsonl")
+        done = load_done(vpath, args.retry_failed)
+        mine = [t for t in tasks if json.dumps(t["key"], sort_keys=True) not in done]
+        todo += [(name, t) for t in mine]
+        outs[name] = open(vpath, "a")
+        per_file[name] = (len(tasks), len(mine))
+        print(f"{name}: shard {args.shard}/{args.num_shards}: {len(tasks)} tasks, {len(mine)} to judge", flush=True)
+    print(f"{len(todo)} requests in one pool on {len(args.urls)} server(s), chat_kwargs={args.chat_kwargs}, "
+          f"max_tokens={args.max_tokens}, concurrency={args.concurrency}", flush=True)
 
     lock = threading.Lock()
     stats = {"n": 0, "ok": 0, "c0": 0, "err": 0, "trunc": 0, "ptok": 0, "ctok": 0, "t0": time.time()}
-    out = open(args.out, "a")
 
-    def work(i, t):
+    def work(i, name, t):
         url = args.urls[i % len(args.urls)]
         resp, err = call(url, t, args)
         for k in range(args.trunc_retries):          # output hit max_tokens: sample again with another seed
@@ -158,6 +183,7 @@ def main():
         if resp is not None:
             row.update({k: resp[k] for k in ("finish_reason", "prompt_tokens", "completion_tokens", "reasoning_chars")})
         with lock:
+            out = outs[name]
             out.write(json.dumps(row, ensure_ascii=False) + "\n"); out.flush()
             stats["n"] += 1
             if row["judge_error"]:
@@ -174,10 +200,11 @@ def main():
                       f"compl {stats['ctok'] / max(1, stats['n']):.0f} tok", flush=True)
 
     with ThreadPoolExecutor(args.concurrency) as ex:
-        futs = [ex.submit(work, i, t) for i, t in enumerate(todo)]
+        futs = [ex.submit(work, i, name, t) for i, (name, t) in enumerate(todo)]
         for f in as_completed(futs):
             f.result()
-    out.close()
+    for out in outs.values():
+        out.close()
     print(f"done: {stats}")
 
 
