@@ -37,6 +37,7 @@ wait
 echo "inputs ready $(date -u +%FT%TZ) (+$(( $(date +%s) - t0 ))s)"; nvidia-smi -L || true
 PY=/tmp/vllm_env/bin/python
 
+declare -a SPID
 for i in $(seq 0 $((NS - 1))); do
   if [ -n "$DP" ]; then GPUS=$(seq -s, 0 $((NG - 1))); PAR="--tensor-parallel-size $TP --data-parallel-size $DP --enable-expert-parallel";
   else GPUS=$(seq -s, $((i * TP)) $((i * TP + TP - 1))); PAR="--tensor-parallel-size $TP"; fi
@@ -44,9 +45,10 @@ for i in $(seq 0 $((NS - 1))); do
     /tmp/vllm_env/bin/vllm serve "$W/models/$MODEL" --served-model-name judge --port $((8100 + i)) \
       $PAR --gpu-memory-utilization "${GPU_UTIL:-0.90}" --max-model-len "${MAXLEN:-49152}" \
       ${VLLM_EXTRA:---trust-remote-code} > "$W/vllm_g$i.log" 2>&1 &
+  SPID[$i]=$!
 done
-for i in $(seq 0 $((NS - 1))); do        # large models load for a long time: wait up to 60 min
-  for k in $(seq 1 360); do $PY -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$((8100 + i))/health', timeout=5)" 2>/dev/null && break; sleep 10; done
+for i in $(seq 0 $((NS - 1))); do        # large models load for a long time: wait up to 60 min (or until the server dies)
+  for k in $(seq 1 360); do kill -0 "${SPID[$i]}" 2>/dev/null || break; $PY -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$((8100 + i))/health', timeout=5)" 2>/dev/null && break; sleep 10; done
   $PY -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$((8100 + i))/health', timeout=5)" || { tail -n 60 "$W/vllm_g$i.log"; exit 1; }
 done
 echo "vllm servers up $(date -u +%FT%TZ) (+$(( $(date +%s) - t0 ))s)"
