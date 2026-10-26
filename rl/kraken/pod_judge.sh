@@ -24,6 +24,8 @@ S=s3://agi-dataprep-us-east-1/louislzh
 IN=$S/aime/judge_in${QUEUE_PREFIX:+/$QUEUE_PREFIX}
 OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_out/$JOB_NAME
 NG=${NGPU:-8}; NS=$((NG / TP)); SHARD=${SHARD:-0}; NSHARDS=${NSHARDS:-1}; IDLE_MIN=${IDLE_MIN:-20}
+DP=${DP:-}   # set DP=8 (with TP=1) for data-parallel attention + expert parallelism: one server over all GPUs
+[ -z "$DP" ] || NS=1
 
 t0=$(date +%s)
 aws s3 sync "$S/lbr/models/$MODEL" "$W/models/$MODEL" --only-show-errors &
@@ -36,9 +38,11 @@ echo "inputs ready $(date -u +%FT%TZ) (+$(( $(date +%s) - t0 ))s)"; nvidia-smi -
 PY=/tmp/vllm_env/bin/python
 
 for i in $(seq 0 $((NS - 1))); do
-  CUDA_VISIBLE_DEVICES=$(seq -s, $((i * TP)) $((i * TP + TP - 1))) VLLM_USE_FLASHINFER_SAMPLER=0 HF_HUB_OFFLINE=1 \
+  if [ -n "$DP" ]; then GPUS=$(seq -s, 0 $((NG - 1))); PAR="--tensor-parallel-size $TP --data-parallel-size $DP --enable-expert-parallel";
+  else GPUS=$(seq -s, $((i * TP)) $((i * TP + TP - 1))); PAR="--tensor-parallel-size $TP"; fi
+  CUDA_VISIBLE_DEVICES=$GPUS VLLM_USE_FLASHINFER_SAMPLER=0 HF_HUB_OFFLINE=1 \
     /tmp/vllm_env/bin/vllm serve "$W/models/$MODEL" --served-model-name judge --port $((8100 + i)) \
-      --tensor-parallel-size "$TP" --gpu-memory-utilization 0.90 --max-model-len "${MAXLEN:-49152}" \
+      $PAR --gpu-memory-utilization "${GPU_UTIL:-0.90}" --max-model-len "${MAXLEN:-49152}" \
       ${VLLM_EXTRA:---trust-remote-code} > "$W/vllm_g$i.log" 2>&1 &
 done
 for i in $(seq 0 $((NS - 1))); do        # large models load for a long time: wait up to 60 min
@@ -51,7 +55,10 @@ find "$W/models/$MODEL" -name "*.safetensors" -delete   # weights are on the GPU
 URLS=$(for i in $(seq 0 $((NS - 1))); do printf 'http://127.0.0.1:%d ' $((8100 + i)); done)
 KW=(); [ -n "${CHAT_KWARGS:-}" ] && KW=(--chat-kwargs "$CHAT_KWARGS")
 LIM=(); [ -n "${LIMIT:-}" ] && LIM=(--limit "$LIMIT")
-( while sleep 300; do for f in "$V"/*.verdicts.jsonl; do [ -f "$f" ] || continue; t=$(basename "$f" .verdicts.jsonl); aws s3 cp "$f" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || true; done; done ) &
+CLAIMS=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_claims/${QUEUE_PREFIX:-$JOB_NAME}
+hb() { date -u +%s | aws s3 cp - "$CLAIMS/_hb/$JOB_NAME" --only-show-errors 2>/dev/null || true; }
+hb
+( while sleep 300; do hb; for f in "$V"/*.verdicts.jsonl; do [ -f "$f" ] || continue; t=$(basename "$f" .verdicts.jsonl); aws s3 cp "$f" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || true; done; done ) &
 UP=$!
 trap 'kill $UP 2>/dev/null || true' EXIT
 
@@ -66,13 +73,17 @@ list_tasks() {   # names of the task files to consider, in order
 # Work units are (task file, shard). In queue mode a worker claims units through markers under $CLAIMS so that shards
 # of workers that never got a node are taken over by the running ones: own shard index first, then any unclaimed
 # shard; up to $TAKE units per round, all judged in one request pool. A unit is finished when its .done marker exists.
-CLAIMS=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_claims/${QUEUE_PREFIX:-$JOB_NAME}
 if [ -n "${QUEUE_PREFIX:-}" ]; then TAKE=${TAKE:-2}; else TAKE=100000; fi
-claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh claim or its own earlier claim)
+STALE=${STALE:-900}
+alive() {   # alive <job>: its heartbeat is younger than $STALE seconds (stopped / failed workers stop beating)
+  local t; t=$(aws s3 cp "$CLAIMS/_hb/$1" - 2>/dev/null || echo 0)
+  [ $(( $(date -u +%s) - t )) -lt $STALE ]
+}
+claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh claim, own earlier claim, or a dead owner's)
   local m="$CLAIMS/$1/$2" owner
   owner=$(aws s3 cp "$m" - 2>/dev/null || true)
   [ "$owner" = "$JOB_NAME" ] && return 0
-  [ -n "$owner" ] && return 1
+  if [ -n "$owner" ]; then alive "$owner" && return 1; echo "taking over $1/$2 from $owner (no heartbeat)"; fi
   echo "$JOB_NAME" | aws s3 cp - "$m" --only-show-errors
   sleep $((RANDOM % 4 + 2))
   [ "$(aws s3 cp "$m" - 2>/dev/null)" = "$JOB_NAME" ]

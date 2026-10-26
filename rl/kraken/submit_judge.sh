@@ -14,6 +14,7 @@ R=390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod
 THINK=${THINK:-1}
 case $SHORT in
   kimi26)    MODEL=Kimi-K2.6;           TP=8; X="--trust-remote-code --language-model-only"; ON='{"thinking": true}'; OFF='{"thinking": false}';;
+  kimi26dp)  MODEL=Kimi-K2.6;           TP=1; DP=8; X="--trust-remote-code --language-model-only"; ON='{"thinking": true}'; OFF='{"thinking": false}';;   # DP attention + EP: 8x the KV cache of TP=8 (MLA cache is replicated under TP)
   dsv4)      MODEL=DeepSeek-V4-Flash;   TP=4; X="--trust-remote-code --tokenizer-mode deepseek_v4"; ON='{"enable_thinking": true}'; OFF='{"enable_thinking": false}';;
   dsv41)     MODEL=DeepSeek-V4.1-Flash; TP=8; X="--trust-remote-code --tokenizer-mode deepseek_v4"; ON='{"enable_thinking": true}'; OFF='{"enable_thinking": false}';;
   glm53)     MODEL=GLM-5.3-Flash;       TP=4; X="--trust-remote-code --language-model-only"; ON='{}'; OFF='{"reasoning_effort": "low"}';;
@@ -25,7 +26,7 @@ esac
 export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || echo "$OFF")
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
 export QUEUE=${QUEUE:-o2-ermis-p5en-iad210-novatts} PRIORITY=${PRIORITY:-NORMAL} IMAGE=${IMAGE:-$R:louislzh-lbr-v1}
-export QUEUE_PREFIX=${QUEUE_PREFIX:-} IDLE_MIN=${IDLE_MIN:-20}
+export QUEUE_PREFIX=${QUEUE_PREFIX:-} IDLE_MIN=${IDLE_MIN:-20} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
 [ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
@@ -33,8 +34,8 @@ case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are al
 for t in $TASKS; do aws s3 ls "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/$t.jsonl.gz" >/dev/null || { echo "no task file $t" >&2; exit 1; }; done
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${QUEUE_PREFIX} ${IDLE_MIN}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${QUEUE_PREFIX} ${IDLE_MIN} ${DP} ${GPU_UTIL}' \
   < rl/kraken/judge_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
-echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP, ${QUEUE_PREFIX:+queue judge_in/$QUEUE_PREFIX idle-exit ${IDLE_MIN}min }tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"
+echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP${DP:+ DP=$DP}, ${QUEUE_PREFIX:+queue judge_in/$QUEUE_PREFIX idle-exit ${IDLE_MIN}min }tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"
 kraken jobs create -p obsidian -i "/tmp/$NAME.yaml"
