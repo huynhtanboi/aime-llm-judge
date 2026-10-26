@@ -129,28 +129,33 @@ def main():
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--limit", type=int, default=None, help="per task file")
     ap.add_argument("--shard", type=int, default=0)
+    ap.add_argument("--shards", type=int, nargs="*", default=None, help="per task file (same length as --tasks); overrides --shard")
     ap.add_argument("--num-shards", type=int, default=1)
     ap.add_argument("--retry-failed", action="store_true", help="re-judge rows whose previous verdict failed")
     ap.add_argument("--trunc-retries", type=int, default=2, help="re-sample (new seed) when the output hits max_tokens")
     args = ap.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
+    shards = args.shards if args.shards else [args.shard] * len(args.tasks)
+    if len(shards) != len(args.tasks):
+        raise SystemExit("--shards must have one entry per --tasks file")
     todo, outs, per_file = [], {}, {}
-    for path in args.tasks:
+    for path, shard in zip(args.tasks, shards):
         name = task_name(path)
         opener = gzip.open if path.endswith(".gz") else open
         with opener(path, "rt") as f:
             tasks = [json.loads(l) for l in f if l.strip()]
-        tasks = tasks[args.shard::args.num_shards]
+        tasks = tasks[shard::args.num_shards]
         if args.limit:
             tasks = tasks[: args.limit]
         vpath = os.path.join(args.out_dir, f"{name}.verdicts.jsonl")
-        done = load_done(vpath, args.retry_failed)
+        if name not in outs:
+            done = load_done(vpath, args.retry_failed)
+            outs[name] = open(vpath, "a"); per_file[name] = done
+        done = per_file[name]
         mine = [t for t in tasks if json.dumps(t["key"], sort_keys=True) not in done]
         todo += [(name, t) for t in mine]
-        outs[name] = open(vpath, "a")
-        per_file[name] = (len(tasks), len(mine))
-        print(f"{name}: shard {args.shard}/{args.num_shards}: {len(tasks)} tasks, {len(mine)} to judge", flush=True)
+        print(f"{name}: shard {shard}/{args.num_shards}: {len(tasks)} tasks, {len(mine)} to judge", flush=True)
     print(f"{len(todo)} requests in one pool on {len(args.urls)} server(s), chat_kwargs={args.chat_kwargs}, "
           f"max_tokens={args.max_tokens}, concurrency={args.concurrency}", flush=True)
 

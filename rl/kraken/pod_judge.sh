@@ -63,47 +63,73 @@ list_tasks() {   # names of the task files to consider, in order
   fi
 }
 
+# Work units are (task file, shard). In queue mode a worker claims units through markers under $CLAIMS so that shards
+# of workers that never got a node are taken over by the running ones: own shard index first, then any unclaimed
+# shard; up to $TAKE units per round, all judged in one request pool. A unit is finished when its .done marker exists.
+CLAIMS=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_claims/${QUEUE_PREFIX:-$JOB_NAME}
+if [ -n "${QUEUE_PREFIX:-}" ]; then TAKE=${TAKE:-2}; else TAKE=100000; fi
+claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh claim or its own earlier claim)
+  local m="$CLAIMS/$1/$2" owner
+  owner=$(aws s3 cp "$m" - 2>/dev/null || true)
+  [ "$owner" = "$JOB_NAME" ] && return 0
+  [ -n "$owner" ] && return 1
+  echo "$JOB_NAME" | aws s3 cp - "$m" --only-show-errors
+  sleep $((RANDOM % 4 + 2))
+  [ "$(aws s3 cp "$m" - 2>/dev/null)" = "$JOB_NAME" ]
+}
 declare -A FINISHED
 idle=0; n_done=0
 while :; do
-  pending=()
-  for t in $(list_tasks); do
-    [ -n "${FINISHED[$t]:-}" ] && continue
-    if aws s3 ls "$OUT/$t/SHARD_DONE" >/dev/null 2>&1; then FINISHED[$t]=1; continue; fi   # finished before a restart
-    pending+=("$t")
+  units=(); declare -A TAKEN=()      # "task shard"
+  mapfile -t all_tasks < <(list_tasks)
+  for pass in own any; do
+    for t in "${all_tasks[@]}"; do
+      [ ${#units[@]} -ge $TAKE ] && break 2
+      if [ $pass = own ]; then shards=("$SHARD"); else shards=($(seq 0 $((NSHARDS - 1)))); fi
+      for sh in "${shards[@]}"; do
+        [ ${#units[@]} -ge $TAKE ] && break
+        [ -n "${FINISHED[$t/$sh]:-}${TAKEN[$t/$sh]:-}" ] && continue
+        if aws s3 ls "$CLAIMS/$t/$sh.done" >/dev/null 2>&1; then FINISHED[$t/$sh]=1; continue; fi
+        if [ -z "${QUEUE_PREFIX:-}" ]; then units+=("$t $sh"); TAKEN[$t/$sh]=1; continue; fi    # TASKS mode: own shard, no claiming
+        claim "$t" "$sh" && { units+=("$t $sh"); TAKEN[$t/$sh]=1; }
+      done
+    done
+    [ -n "${QUEUE_PREFIX:-}" ] || break     # TASKS mode: own shard only
   done
-  if [ ${#pending[@]} = 0 ]; then
+  if [ ${#units[@]} = 0 ]; then
     [ -n "${QUEUE_PREFIX:-}" ] || break
     idle=$((idle + 1)); [ $idle -ge $IDLE_MIN ] && { echo "no new work for $IDLE_MIN min, exiting $(date -u +%FT%TZ)"; break; }
     sleep 60; continue
   fi
   idle=0
-  files=()
-  for t in "${pending[@]}"; do
-    aws s3 cp "$IN/$t.jsonl.gz" "$V/$t.jsonl.gz" --only-show-errors
-    aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true   # resume
-    files+=("$V/$t.jsonl.gz")
+  files=(); shs=(); names=()
+  for u in "${units[@]}"; do
+    t=${u% *}; sh=${u#* }
+    [ -f "$V/$t.jsonl.gz" ] || aws s3 cp "$IN/$t.jsonl.gz" "$V/$t.jsonl.gz" --only-show-errors
+    [ -f "$V/$t.verdicts.jsonl" ] || aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true   # resume
+    files+=("$V/$t.jsonl.gz"); shs+=("$sh"); names+=("$t")
   done
-  echo "judging ${#pending[@]} file(s): ${pending[*]} $(date -u +%FT%TZ)"
+  echo "judging units: ${units[*]} $(date -u +%FT%TZ)"
   set +e
-  $PY rl/judge_vllm.py --tasks "${files[@]}" --out-dir "$V" --urls $URLS "${KW[@]}" "${LIM[@]}" \
-    --shard "$SHARD" --num-shards "$NSHARDS" --retry-failed \
+  $PY rl/judge_vllm.py --tasks "${files[@]}" --shards "${shs[@]}" --out-dir "$V" --urls $URLS "${KW[@]}" "${LIM[@]}" \
+    --num-shards "$NSHARDS" --retry-failed \
     --concurrency "${CONC:-64}" --max-tokens "${MAXTOK:-32768}" --temperature "${TEMP:-1.0}" 2>&1 | tee -a "$V/judge.log"
   rc=${PIPESTATUS[0]}
   set -e
-  for t in "${pending[@]}"; do
+  for t in $(printf '%s\n' "${names[@]}" | sort -u); do
     aws s3 cp "$V/$t.verdicts.jsonl" "$OUT/$t/verdicts.jsonl" --only-show-errors
   done
   aws s3 cp "$V/judge.log" "$OUT/logs/judge.log" --only-show-errors || true
   [ "$rc" = 0 ] || { echo "judge client failed (rc $rc)"; exit "$rc"; }
-  for t in "${pending[@]}"; do
-    echo "$(date -u +%FT%TZ)" | aws s3 cp - "$OUT/$t/SHARD_DONE" --only-show-errors
-    FINISHED[$t]=1; n_done=$((n_done + 1))
-    echo "TASK_DONE $t $(date -u +%FT%TZ)"
+  for u in "${units[@]}"; do
+    t=${u% *}; sh=${u#* }
+    echo "$JOB_NAME $(date -u +%FT%TZ)" | aws s3 cp - "$CLAIMS/$t/$sh.done" --only-show-errors
+    FINISHED[$t/$sh]=1; n_done=$((n_done + 1))
+    echo "UNIT_DONE $t shard $sh $(date -u +%FT%TZ)"
   done
 done
 for i in $(seq 0 $((NS - 1))); do aws s3 cp "$W/vllm_g$i.log" "$OUT/logs/vllm_g$i.log" --only-show-errors || true; done
-printf '{"code_id": "%s", "code_git": "%s", "model": "%s", "tp": %s, "tasks": "%s", "queue_prefix": "%s", "files_done": %s, "shard": %s, "nshards": %s, "chat_kwargs": %s, "max_tokens": %s, "temperature": %s, "finished": "%s"}\n' \
+printf '{"code_id": "%s", "code_git": "%s", "model": "%s", "tp": %s, "tasks": "%s", "queue_prefix": "%s", "units_done": %s, "shard": %s, "nshards": %s, "chat_kwargs": %s, "max_tokens": %s, "temperature": %s, "finished": "%s"}\n' \
   "$CODE_ID" "$(sed -n 2p CODE_ID)" "$MODEL" "$TP" "${TASKS:-}" "${QUEUE_PREFIX:-}" "$n_done" "$SHARD" "$NSHARDS" "${CHAT_KWARGS:-null}" "${MAXTOK:-32768}" "${TEMP:-1.0}" "$(date -u +%FT%TZ)" |
   aws s3 cp - "$OUT/DONE.json" --only-show-errors
 echo "JUDGE_DONE $OUT"
