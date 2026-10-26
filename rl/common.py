@@ -62,6 +62,10 @@ SETTINGS = {
     "A": {"GC": 1.0, "IC": 0.0},
     "B": {"SC": 1.0, "IC": 0.0},
     "C": {"GC": 1.0, "SC": 1.0, "IC": 0.0, "AC": 1.0},   # AC = answer correct, process not judged
+    # Added 10/26: the same contrast with the other correct class as an explicit negative instead of excluded.
+    # An = process-verified reward (SC earns nothing, like a wrong answer); Bn = its adversarial mirror.
+    "An": {"GC": 1.0, "SC": 0.0, "IC": 0.0},
+    "Bn": {"SC": 1.0, "GC": 0.0, "IC": 0.0},
 }
 
 

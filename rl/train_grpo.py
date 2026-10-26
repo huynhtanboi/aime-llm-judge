@@ -65,14 +65,16 @@ def load_buffer(paths, setting, labels=None, paired=False, pair_seed=0, exclude_
     paired: the matched A/B/C design. Only groups that contain GC, SC and IC rollouts are used, and every arm gets the
     same number of positives per group, k = min(#GC, #SC): A keeps k GC, B keeps k SC, C keeps k drawn from GC+SC.
     The subsets are drawn with a per-group RNG seeded by pair_seed, so the arms differ only in which positives they
-    reward (and share the same IC negatives).
+    reward (and share the same IC negatives). An / Bn keep the same k positives as A / B and additionally keep the
+    other class's k rollouts as reward-0 negatives (SC for An, GC for Bn), so the correct-but-flawed vs correct-and-
+    clean contrast is explicit rather than just absent.
 
     exclude_truncated: rollouts cut off at the length limit take no part in training (instead of counting as IC),
     so the only negatives are finished-but-wrong rollouts and the reward carries no "finish your answer" signal.
     """
     if setting not in SETTINGS:
         raise ValueError(f"unknown setting {setting}")
-    if (setting in ("A", "B") or paired) and not labels:
+    if (setting != "C" or paired) and not labels:
         raise ValueError(f"setting {setting}{' paired' if paired else ''} needs judge labels (--labels)")
     reward_of = SETTINGS[setting]
     groups, stats = [], Counter()
@@ -96,8 +98,11 @@ def load_buffer(paths, setting, labels=None, paired=False, pair_seed=0, exclude_
             rng = random.Random(f"{pair_seed}:{rec['id']}")
             gc = sorted(rng.sample(by["GC"], k), key=lambda s: s["sample_idx"])
             sc = sorted(rng.sample(by["SC"], k), key=lambda s: s["sample_idx"])
-            pos = {"A": gc, "B": sc, "C": sorted(rng.sample(gc + sc, k), key=lambda s: s["sample_idx"])}[setting]
+            pos = {"A": gc, "B": sc, "An": gc, "Bn": sc,
+                   "C": sorted(rng.sample(gc + sc, k), key=lambda s: s["sample_idx"])}[setting]
             keep = {s["sample_idx"] for s in pos} | {s["sample_idx"] for s in by["IC"]}
+            if setting in ("An", "Bn"):           # the other correct class stays, as reward-0 negatives
+                keep |= {s["sample_idx"] for s in gc + sc}
             labelled = [(l, s) for l, s in labelled if s["sample_idx"] in keep]
             stats["pairs_k"] += k
         seqs = []

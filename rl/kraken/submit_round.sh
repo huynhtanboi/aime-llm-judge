@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 arm=$1; k=$2
 TAG=${TAG:-k}; JUDGE=${JUDGE:-kimi-k2.6}
-case $arm in pa) S=A;; pb) S=B;; pc) S=C;; *) echo "arm must be pa|pb|pc" >&2; exit 1;; esac
+case $arm in pa) S=A;; pb) S=B;; pc) S=C;; pan) S=An;; pbn) S=Bn;; *) echo "arm must be pa|pb|pc|pan|pbn" >&2; exit 1;; esac
 if [ "$k" = 2 ]; then prev=louislzh-aime-tr-$arm-$TAG-s0; else prev=louislzh-aime-tr-$arm-$TAG-r$((k - 1)); fi
 run=louislzh-aime-ro-$arm-$TAG-r$k
 L=rl/data/labels/${run}__$JUDGE.jsonl
