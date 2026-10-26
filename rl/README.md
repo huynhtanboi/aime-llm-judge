@@ -148,6 +148,33 @@ finish_reason, n_tokens, pred, answer_ok}]}`. The `eval` task gives the base mod
 under exactly the RL prompt and sampling settings.
 
 
+## Judge labels (GC / SC)
+
+Round 1 and the first follow-ups (10/21-24) were labelled by GPT-5.6-luna through the aixor.cc gateway
+(`rl/judge_buffer.py`, `rl/judge_eval.py`; files `rl/data/labels/**/*__gpt-5.6-luna.jsonl`). The gateway ran out of
+balance twice, so from 10/25 the judge is **Kimi-K2.6 served by vLLM on Kraken** (thinking on, temperature 1,
+32,768 output tokens, two re-samples when the output hits the cap; same system prompt and user format as `judge.py`).
+Validation on 1,000 Luna-labelled rollouts (500 GC + 500 SC): agreement 0.68, kappa 0.35; Kimi flags 40% of Luna's SC
+and clears 94% of Luna's GC, so it is the more lenient judge (SC share of the round-1 buffer: Luna 0.56, Kimi 0.21).
+All experiments below are being redone with Kimi labels (`*__kimi-k2.6.jsonl`); the Luna results stay in
+`rl/EXPERIMENT.md` for comparison.
+
+```bash
+# 1. task files (one line per rollout to judge) -> s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/<name>.jsonl.gz
+.venv/bin/python rl/make_judge_tasks.py buffer /tmp/aime_buf/<run> [--with <other runs>] --out judge_<name>
+.venv/bin/python rl/make_judge_tasks.py eval /tmp/aime_eval/<train job> --name <model> --per-problem 8 --out judge_eval_<model>
+# 2. one whole node per shard (Kimi-K2.6 TP=8 on 8 x H200; ~250 judgements/h per node incl. thinking)
+for i in $(seq 0 11); do SHARD=$i NSHARDS=12 QUEUE=o2-ermis-p5e-sonic-tas \
+  rl/kraken/submit_judge.sh louislzh-aime-jk-<set>-$i kimi26 "judge_<name1> judge_<name2>"; done
+# 3. progress, then merge the shards into label files
+.venv/bin/python rl/collect_judge.py status "louislzh-aime-jk-<set>-*"
+.venv/bin/python rl/collect_judge.py buffer judge_<name> <run> --jobs "louislzh-aime-jk-<set>-*"   # -> rl/data/labels/<run>__kimi-k2.6.jsonl
+.venv/bin/python rl/collect_judge.py eval judge_eval_<model> --jobs "louislzh-aime-jk-<set>-*"      # -> rl/data/labels/eval/<model>__kimi-k2.6.jsonl
+```
+
+Label files travel to the training pods inside the code package, so `train_grpo.py --labels rl/data/labels/...` works
+unchanged. Job-name tag for the Kimi re-run: `-k-` (`louislzh-aime-tr-pa-k-s0`, `louislzh-aime-ro-pa-k-r2`, ...).
+
 ## Follow-up experiments (started 10/23)
 
 ### Exp 1: remove the "finish your answer" signal
@@ -166,13 +193,12 @@ Rounds 2..5 per arm from its own round-1 checkpoint (`louislzh-aime-tr-p{a,b,c}-
 rollout 16 x 812 from the current checkpoint (`louislzh-aime-ro-p<a>-r<k>`, seed k) -> judge correct rollouts of mixed
 groups -> paired training within the arm's own buffer (k = min(#GC, #SC), IC negatives; truncated = wrong, as in RLVR)
 -> training job also evaluates the checkpoint and generates the next round's buffer (`NEXT_ROLLOUT=...`).
-Fresh AdamW state each round. The judge gateway (60 requests/min) bounds the pace: about 5,000 labels per arm-round.
+Fresh AdamW state each round. About 5,000 labels per arm-round.
 
 ```bash
-# round k (k>=2), arm a in {pa,pb,pc}; prev = louislzh-aime-tr-<a>-r<k-1> (round 1: louislzh-aime-tr-<a>-q9b-s0)
-.venv/bin/python rl/judge_buffer.py /tmp/aime_mr/louislzh-aime-ro-<a>-r<k>          # after downloading the shards
-L=rl/data/labels/louislzh-aime-ro-<a>-r<k>__gpt-5.6-luna.jsonl
-NEXT_ROLLOUT=louislzh-aime-ro-<a>-r<k+1> NEXT_SEED=<k+1> rl/kraken/submit_train.sh louislzh-aime-tr-<a>-r<k> \
-  s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/<prev>/ckpt_epoch1 \
-  louislzh-aime-ro-<a>-r<k> <A|B|C> "--epochs 1 --seed <k> --paired --pair-seed <k> --labels $L"
+# round k (k>=2), arm a in {pa,pb,pc}; prev = louislzh-aime-tr-<a>-k-r<k-1> (round 1: louislzh-aime-tr-<a>-k-s0)
+aws s3 sync s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/rollouts/louislzh-aime-ro-<a>-k-r<k>/ /tmp/aime_mr/louislzh-aime-ro-<a>-k-r<k>/
+.venv/bin/python rl/make_judge_tasks.py buffer /tmp/aime_mr/louislzh-aime-ro-<a>-k-r<k> --out judge_<a>_k_r<k>
+# ... judge (submit_judge.sh, sharded), then collect_judge.py buffer judge_<a>_k_r<k> louislzh-aime-ro-<a>-k-r<k> --jobs ...
+rl/kraken/submit_round.sh <a> <k>        # TAG=k JUDGE=kimi-k2.6 by default
 ```
