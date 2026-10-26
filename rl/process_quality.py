@@ -1,6 +1,6 @@
 """Process quality of judged evaluation outputs: C0 rate among correct rollouts, error types, first-error position.
 
-    python rl/process_quality.py base c-s0-ep1 a-s0 b-s0 ...     (names of rl/data/labels/eval/<name>__*.jsonl)
+    python rl/process_quality.py [--judge=kimi-k2.6] base c-s0-ep1 a-s0 b-s0 ...   (rl/data/labels/eval/<name>__<judge>.jsonl)
 
 Per model: judged correct rollouts, C0 rate (process also correct) with a 95% bootstrap CI over problems, the
 difference to the first model (paired bootstrap over problems), error-type shares among non-C0 rollouts, and the
@@ -16,8 +16,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+JUDGE = "*"
+
+
 def load(name):
-    paths = glob.glob(os.path.join(HERE, "data", "labels", "eval", f"{name}__*.jsonl"))
+    paths = glob.glob(os.path.join(HERE, "data", "labels", "eval", f"{name}__{JUDGE}.jsonl"))
     if not paths:
         raise SystemExit(f"no label file for {name}")
     rows = [json.loads(l) for p in paths for l in open(p) if l.strip()]
@@ -52,7 +55,10 @@ def boot(d, iters=5000, seed=0, base=None):
 
 
 def main():
+    global JUDGE
     names = sys.argv[1:]
+    if names and names[0].startswith("--judge="):      # e.g. --judge=kimi-k2.6 or --judge=gpt-5.6-luna
+        JUDGE = names.pop(0).split("=", 1)[1]
     ref = None
     print(f"{'model':14s} {'judged':>6s} {'C0 rate':>8s} {'95% CI':>16s} {'diff vs first':>22s}  "
           f"{'E1':>5s} {'E2':>5s} {'E3':>5s} {'E4':>5s} {'E5':>5s} {'E6':>5s} {'NOVEL':>5s}  first-err pos")
