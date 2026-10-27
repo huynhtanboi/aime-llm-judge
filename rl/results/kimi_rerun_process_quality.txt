@@ -65,6 +65,11 @@ pb-k-r2 1088 0.718
 pb-k-r3 1100 0.701
 pc-k-s* 3200 0.699
 pc-k-r2 1107 0.728
+pc-k-r3 1091 0.728
+pan-k-s* 3214 0.726
+pan-k-r2 1097 0.697
+pbn-k-s* 3208 0.713
+pbn-k-r2 1080 0.702
 
 == plain RLVR 5 rounds (Luna-era models, Kimi judged)
 model judged C0
