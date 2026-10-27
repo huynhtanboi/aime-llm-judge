@@ -119,6 +119,10 @@ Per set, epoch 1: 2024-2026 base 0.496 -> 0.532 / 0.527 / 0.528; 2018-2020 base 
 
 ## Run (devdsk)
 
+Queues (10/27): Sonic's P5e nodes were moved to Project Thor, so `o2-ermis-p5e-sonic-tas` has quota 0; Sonic's
+capacity is now `o2-sonic-p5en-iad210` (32 x p5en, 8 x H200 each), which is the default for judge and training jobs;
+`o2-ermis-p5en-iad210-novatts` (16 x p5en) is the alternative. The platform's `idle_workload_termination` policy stops
+jobs whose GPUs idle for hours, so judge workers exit after 20 idle minutes (IDLE_MIN) and are re-launched when work exists.
 Rollouts default to `o2-speech-p4-iad-sonic-tas` (one p4d node, 8 x A100 40GB, NORMAL); training defaults to
 `o2-ermis-p5en-iad210-novatts` (one p5en node, 8 x H200). Only sonic and ermis queues, never pulsar. In a sandboxed
 agent session (`AWS_CONFIG_FILE` under `~/.sbox-session/`), first vend credentials for the profiles
@@ -164,7 +168,7 @@ All experiments below are being redone with Kimi labels (`*__kimi-k2.6.jsonl`); 
 .venv/bin/python rl/make_judge_tasks.py buffer /tmp/aime_buf/<run> [--with <other runs>] --out judge_<name>
 .venv/bin/python rl/make_judge_tasks.py eval /tmp/aime_eval/<train job> --name <model> --per-problem 8 --out judge_eval_<model>
 # 2. one whole node per shard (Kimi-K2.6 TP=8 on 8 x H200; ~250 judgements/h per node incl. thinking)
-for i in $(seq 0 11); do SHARD=$i NSHARDS=12 QUEUE=o2-ermis-p5e-sonic-tas \
+for i in $(seq 0 11); do SHARD=$i NSHARDS=12 QUEUE=o2-sonic-p5en-iad210 \
   rl/kraken/submit_judge.sh louislzh-aime-jk-<set>-$i kimi26 "judge_<name1> judge_<name2>"; done
 # 3. progress, then merge the shards into label files
 .venv/bin/python rl/collect_judge.py status "louislzh-aime-jk-<set>-*"
