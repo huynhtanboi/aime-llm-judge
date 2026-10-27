@@ -40,8 +40,11 @@ fi
 # backward there (wrong gradients, fla #640). causal-conv1d is absent, so transformers uses its torch conv1d path.
 if [ ! -x /tmp/vllm_env/bin/python ]; then
   aws s3 sync "$S/lbr/env/vllm-0.30.0/wheels" /tmp/vllm_wheels --only-show-errors
-  aws s3 sync "$S/aime/env/wheels" /tmp/aime_wheels --only-show-errors
   python -m venv /tmp/vllm_env && /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels vllm==0.30.0
+fi
+if ! /tmp/vllm_env/bin/python -c "import fla" 2>/dev/null; then     # a judge pod re-used for training has vllm but no fla
+  aws s3 sync "$S/lbr/env/vllm-0.30.0/wheels" /tmp/vllm_wheels --only-show-errors
+  aws s3 sync "$S/aime/env/wheels" /tmp/aime_wheels --only-show-errors
   /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels --find-links /tmp/aime_wheels \
     flash-linear-attention==0.5.2 fla-core==0.5.2
 fi
