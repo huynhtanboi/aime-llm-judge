@@ -15,6 +15,7 @@ One task per line: {key: {...}, problem_idx, problem, gt_answer, solution, [ref_
 Uploaded to s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/<out>.jsonl.gz (pods read this bucket).
 """
 import argparse
+import glob
 import gzip
 import json
 import os
@@ -98,6 +99,13 @@ def cmd_buffer(args):
 
 def cmd_eval(args):
     P = eval_problems()
+    done = set()
+    if args.exclude_labelled:      # keys already judged for this model (any judge file): extend 8 -> 32 per problem without re-judging
+        for path in glob.glob(os.path.join(HERE, "data", "labels", "eval", f"{args.name}__{args.exclude_labelled}.jsonl")):
+            for line in open(path):
+                r = json.loads(line)
+                if not r.get("judge_error"):
+                    done.add((r["task"], r["id"], r["sample_idx"]))
     tasks = []
     for task, rec in iter_shards(args.run):
         if task not in ("eval", "eval18"):
@@ -107,6 +115,8 @@ def cmd_eval(args):
             if not s["answer_ok"] or kept >= args.per_problem:
                 continue
             kept += 1
+            if (task, rec["id"], s["sample_idx"]) in done:
+                continue
             tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"], "task": task, "model": args.name},
                           "problem_idx": rec["id"], "problem": P[rec["id"]]["problem"], "gt_answer": P[rec["id"]]["answer"],
                           "solution": s["text"]})
@@ -122,6 +132,7 @@ def main():
     b = sub.add_parser("buffer"); b.add_argument("run"); b.add_argument("--with", dest="with_runs", nargs="*", default=[])
     b.add_argument("--need-finished-wrong", action="store_true"); b.add_argument("--out", required=True); b.set_defaults(func=cmd_buffer)
     e = sub.add_parser("eval"); e.add_argument("run"); e.add_argument("--name", required=True); e.add_argument("--per-problem", type=int, default=8)
+    e.add_argument("--exclude-labelled", default=None, metavar="JUDGE", help="skip keys already in data/labels/eval/<name>__<JUDGE>.jsonl")
     e.add_argument("--out", required=True); e.set_defaults(func=cmd_eval)
     args = ap.parse_args()
     args.func(args)
