@@ -1,0 +1,84 @@
+== round 1, truncated = wrong, 16 rollouts/problem (3 seeds pooled), reference base
+model          judged  C0 rate           95% CI          diff vs first  
+base             1028    0.696 [0.655, 0.734]            (reference)   0
+pc-k-s*          3200    0.699 [0.664, 0.732] +0.002 [-0.027, +0.035]   
+pa-k-s*          3193    0.726 [0.694, 0.757] +0.029 [-0.000, +0.059]   
+pan-k-s*         3214    0.726 [0.695, 0.756] +0.030 [+0.001, +0.061]   
+pb-k-s*          3225    0.710 [0.673, 0.744] +0.013 [-0.012, +0.046]   
+pbn-k-s*         3208    0.713 [0.680, 0.745] +0.016 [-0.016, +0.050]   
+
+== round 1 per seed
+model judged C0
+base 1028 0.696
+pa-k-s0 1078 0.724
+pa-k-s1 1063 0.730
+pa-k-s2 1052 0.723
+pan-k-s0b 1080 0.727
+pan-k-s1 1059 0.720
+pan-k-s2 1075 0.732
+pb-k-s0 1071 0.698
+pb-k-s1 1091 0.697
+pb-k-s2 1063 0.735
+pbn-k-s0 1062 0.712
+pbn-k-s1 1074 0.709
+pbn-k-s2 1072 0.718
+pc-k-s0 1058 0.699
+pc-k-s1 1076 0.709
+pc-k-s2 1066 0.688
+
+== exp-1 (truncated excluded, 48 rollouts), 3 seeds pooled, reference base
+model          judged  C0 rate           95% CI          diff vs first  
+base             1028    0.696 [0.655, 0.734]            (reference)   0
+pc-x48k-s*       3091    0.727 [0.693, 0.759] +0.030 [-0.001, +0.061]   
+pa-x48k-s*       3150    0.705 [0.667, 0.740] +0.008 [-0.024, +0.040]   
+pan-x48k-s*      3121    0.730 [0.697, 0.762] +0.034 [+0.005, +0.062]   
+pb-x48k-s*       3150    0.715 [0.681, 0.747] +0.018 [-0.011, +0.051]   
+pbn-x48k-s*      3125    0.720 [0.686, 0.753] +0.024 [-0.007, +0.056]   
+
+== exp-1 per seed
+model judged C0
+base 1028 0.696
+pa-x48k-s0 1048 0.707
+pa-x48k-s1 1053 0.712
+pa-x48k-s2 1049 0.695
+pan-x48k-s0 1042 0.718
+pan-x48k-s1 1028 0.741
+pan-x48k-s2 1051 0.732
+pb-x48k-s0 1045 0.738
+pb-x48k-s1 1047 0.719
+pb-x48k-s2 1058 0.687
+pbn-x48k-s0 1052 0.711
+pbn-x48k-s1 1055 0.737
+pbn-x48k-s2 1018 0.711
+pc-x48k-s0 1030 0.733
+pc-x48k-s1 1038 0.715
+pc-x48k-s2 1023 0.732
+
+== multi-round (round 1 = 3 seeds pooled, later rounds 1 seed)
+model judged C0
+base 1028 0.696
+pa-k-s* 3193 0.726
+pa-k-r2 1127 0.712
+pa-k-r3 1118 0.704
+pb-k-s* 3225 0.710
+pb-k-r2 1088 0.718
+pb-k-r3 1100 0.701
+pc-k-s* 3200 0.699
+pc-k-r2 1107 0.728
+
+== plain RLVR 5 rounds (Luna-era models, Kimi judged)
+model judged C0
+base 1028 0.696
+c-s0-ep1 1093 0.714
+cfull-r2 1131 0.702
+cfull-r3 1135 0.681
+cfull-r4 1128 0.694
+cfull-r5 1165 0.678
+
+== other judge-free C variants
+model judged C0
+base 1028 0.696
+c-s1-ep1 1059 0.712
+c-s2-ep1 1064 0.712
+c48-s* 3210 0.714
+cx48-s* 3137 0.716
