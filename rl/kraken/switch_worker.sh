@@ -14,7 +14,7 @@ JOB=$1; shift
 POD=$JOB-worker-0
 SHARD_DEFAULT=${JOB##*-}
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
-ENVS="JOB_NAME=$JOB CODE_ID=$CODE_ID MODEL=Kimi-K2.6 TP=1 DP=8 NGPU=8 VLLM_EXTRA='--trust-remote-code --language-model-only' CHAT_KWARGS='{\"thinking\": true}' MAXTOK=32768 MAXLEN=49152 TEMP=1.0 CONC=${CONC:-256} QUEUE_PREFIX=q1 NSHARDS=12 SHARD=$SHARD_DEFAULT IDLE_MIN=1440 TASKS= LIMIT="
+ENVS="JOB_NAME=$JOB CODE_ID=$CODE_ID MODEL=Kimi-K2.6 TP=1 DP=8 NGPU=8 VLLM_EXTRA='--trust-remote-code --language-model-only --max-num-batched-tokens 4096' GPU_UTIL=0.95 CHAT_KWARGS='{\"thinking\": true}' MAXTOK=32768 MAXLEN=49152 TEMP=1.0 CONC=${CONC:-256} QUEUE_PREFIX=q1 NSHARDS=12 SHARD=$SHARD_DEFAULT IDLE_MIN=1440 TASKS= LIMIT="
 for kv in "$@"; do ENVS="$ENVS $kv"; done
 cat > /tmp/switch_$JOB.sh <<EOF
 #!/usr/bin/env bash

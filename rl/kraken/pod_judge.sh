@@ -95,6 +95,8 @@ idle=0; n_done=0
 while :; do
   units=(); declare -A TAKEN=()      # "task shard"
   mapfile -t all_tasks < <(list_tasks)
+  # files with local partial verdicts first (resume what this worker was doing before a restart / in-place switch)
+  mapfile -t all_tasks < <({ for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] && echo "$t"; done; for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] || echo "$t"; done; })
   for pass in own any; do
     for t in "${all_tasks[@]}"; do
       [ ${#units[@]} -ge $TAKE ] && break 2
