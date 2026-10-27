@@ -14,7 +14,8 @@ R=390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod
 THINK=${THINK:-1}
 case $SHORT in
   kimi26)    MODEL=Kimi-K2.6;           TP=8; X="--trust-remote-code --language-model-only"; ON='{"thinking": true}'; OFF='{"thinking": false}';;
-  kimi26dp)  MODEL=Kimi-K2.6;           TP=1; DP=8; X="--trust-remote-code --language-model-only"; ON='{"thinking": true}'; OFF='{"thinking": false}';;   # DP attention + EP: 8x the KV cache of TP=8 (MLA cache is replicated under TP)
+  kimi26dp)  MODEL=Kimi-K2.6;           TP=1; DP=8; X="--trust-remote-code --language-model-only --max-num-batched-tokens 4096 --max-num-seqs 20"; ON='{"thinking": true}'; OFF='{"thinking": false}'
+             GPU_UTIL=${GPU_UTIL:-0.95}; CONC=${CONC:-160};;   # DP attention + EP: 4-5x the KV cache of TP=8 (MLA cache is replicated under TP); 20 seqs/rank avoids KV thrash
   dsv4)      MODEL=DeepSeek-V4-Flash;   TP=4; X="--trust-remote-code --tokenizer-mode deepseek_v4"; ON='{"enable_thinking": true}'; OFF='{"enable_thinking": false}';;
   dsv41)     MODEL=DeepSeek-V4.1-Flash; TP=8; X="--trust-remote-code --tokenizer-mode deepseek_v4"; ON='{"enable_thinking": true}'; OFF='{"enable_thinking": false}';;
   glm53)     MODEL=GLM-5.3-Flash;       TP=4; X="--trust-remote-code --language-model-only"; ON='{}'; OFF='{"reasoning_effort": "low"}';;
