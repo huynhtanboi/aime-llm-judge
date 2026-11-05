@@ -69,6 +69,10 @@ Qwen3.5-9B · AIME · 31 个训练出来的模型 · 过程由 Kimi-K2.6 判定 
 
 ### 3.1 答案准确率：五种规则一样，涨的全是"写完"
 
+![](figures/fig2_accuracy_truncation.png)
+
+左、中：五种规则相对起点模型的变化（绿 = 准确率，紫 = 写完的解答里答对的比例，棕 = 截断率；点是种子）。右：多轮。
+
 3 个种子平均，起点 0.513：
 
 | 设置 | 普通训练 | 只奖真对 | 只奖蒙对 | 奖真对罚蒙对 | 奖蒙对罚真对 |
@@ -84,7 +88,9 @@ Qwen3.5-9B · AIME · 31 个训练出来的模型 · 过程由 Kimi-K2.6 判定 
 
 ### 3.2 过程质量：只有一处有差别，而且不稳
 
-![](figures/kimi_rerun_process_quality.png)
+![](figures/fig1_process_quality.png)
+
+图里 clean = 真对，flawed = 蒙对，+ 得 1 分，− 得 0 分。
 
 过程无错率，3 个种子合并（第一轮括号里是各种子）：
 
@@ -157,5 +163,5 @@ Qwen3.5-9B · AIME · 31 个训练出来的模型 · 过程由 Kimi-K2.6 判定 
   结果（准确率无差别、真对 +0.026）和 Kimi 版一致，细节在 `rl/EXPERIMENT_FULL.md` 第 3–5 节。
 - 普通训练单独跑过 5 轮（1 种子）：准确率 0.545 → 0.608，过程无错率 0.714 → 0.678。方向是"答案越对、过程越差"，但一个
   种子、每点 ±0.03 误差，只能算趋势。
-- 数字来源：`rl/results/kimi_rerun_accuracy.txt`、`rl/results/kimi_rerun_process_quality.txt`、`rl/data/labels/`；图由
-  `rl/plot_kimi_rerun.py` 生成。作业名对应：普通训练 `pc`，只奖真对 `pa`，只奖蒙对 `pb`，奖真对罚蒙对 `pan`，奖蒙对罚真对 `pbn`。
+- 数字来源：`rl/results/kimi_rerun_accuracy.txt`、`rl/results/kimi_rerun_process_quality.txt`、`rl/data/labels/`；两张图由
+  `rl/plot_meeting.py` 生成。作业名对应：普通训练 `pc`，只奖真对 `pa`，只奖蒙对 `pb`，奖真对罚蒙对 `pan`，奖蒙对罚真对 `pbn`。

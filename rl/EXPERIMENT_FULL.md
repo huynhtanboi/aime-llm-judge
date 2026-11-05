@@ -218,11 +218,11 @@ C-全量种子 0 训了 4 个 epoch，每个 epoch 末评测：
 
 ### 3.5 曲线图
 
-图在 `rl/figures/`，由 `rl/plot_training.py` 生成。
+旧评审时期的训练曲线图已删除（11/5），可从 git 历史恢复；现行图见 `rl/figures/fig1_process_quality.png`、`fig2_accuracy_truncation.png`（`rl/plot_meeting.py`）。
 
 **图 1：普通训练 4 个 epoch 的逐步指标**（`train_c_4epochs.png`）
 
-![](figures/train_c_4epochs.png)
+（图 `figures/train_c_4epochs.png` 已于 11/5 删除，可从 git 历史 commit f93d783 之前恢复）
 
 被截断的 token 比例单调上升（0 → 2.3%），与起点的 KL 从 0.0004 升到 0.004，这两条是"数据过时"的量化。损失在
 0.05–0.23 之间波动、没有趋势；熵不变（0.21）；梯度范数 0.2–0.5。损失不下降是正常的：数据固定、比率接近 1 时，
@@ -230,14 +230,14 @@ C-全量种子 0 训了 4 个 epoch，每个 epoch 末评测：
 
 **图 2：A / B / C-配对三个臂叠加**（`train_paired.png`）
 
-![](figures/train_paired.png)
+（图 `figures/train_paired.png` 已于 11/5 删除，可从 git 历史 commit f93d783 之前恢复）
 
 三个臂的截断比例、KL、熵曲线几乎重合。损失上 A 略高于 B，因为 A 的正样本（真对）平均更短，批次里正优势 token
 占比小。这是长度构成的差别，不是训练效果的差别。
 
 **图 3：奖励**（`reward.png`）
 
-![](figures/reward.png)
+（图 `figures/reward.png` 已于 11/5 删除，可从 git 历史 commit f93d783 之前恢复）
 
 - (a) 训练批次上的平均奖励：解答只生成一次，这个量是数据的固定属性，不随训练变化，只随抽到哪些题波动。
 - (b) 评测集上的奖励（准确率相对起点的变化）：所有 1 epoch 模型在 +0.01 到 +0.035 之间；C-全量继续训到 epoch 4
@@ -320,7 +320,7 @@ C-全量种子 0 训了 4 个 epoch，每个 epoch 末评测：
 平均 0.0004–0.0005，熵 0.21 不变。也就是说每轮都是一次温和的更新，五轮累积起来才有 +0.094 的准确率。A / B / C 三臂的
 多轮版本（需要评审）第 2 轮解答已生成，等评审额度。
 
-![](figures/followup.png)
+（图 `figures/followup.png` 已于 11/5 删除，可从 git 历史 commit f93d783 之前恢复）
 
 上图：(a) 普通训练五轮的三条曲线；(b)(c) 实验 1 中同一批 48 份解答、两种截断规则的对比，每臂 3 个种子加合并值。
 
@@ -563,7 +563,7 @@ token 数、耗时。
 | 内容 | 路径 |
 |---|---|
 | 本文件（完整实验记录） | `rl/EXPERIMENT_FULL.md`；一小时汇报版见 `rl/EXPERIMENT.md` |
-| 图 | `rl/figures/{train_c_4epochs,train_paired,reward}.png`（`rl/plot_training.py` 生成） |
+| 图 | `rl/figures/fig1_process_quality.png`、`fig2_accuracy_truncation.png`（`rl/plot_meeting.py` 生成） |
 | 训练逐步指标 | `rl/results/*__metrics.jsonl` |
 | 评测每题汇总 | `rl/results/*__eval.csv`、`*__eval18.csv`（`rl/compare_evals.py` 比较） |
 | 训练集标签（旧评审） | `rl/data/labels/louislzh-aime-ro-q9b-v1__gpt-5.6-luna.jsonl` |
