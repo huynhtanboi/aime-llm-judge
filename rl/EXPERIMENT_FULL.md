@@ -218,7 +218,7 @@ C-全量种子 0 训了 4 个 epoch，每个 epoch 末评测：
 
 ### 3.5 曲线图
 
-旧评审时期的训练曲线图已删除（11/5），可从 git 历史恢复；现行图见 `rl/figures/fig1_process_quality.png`、`fig2_accuracy_truncation.png`（`rl/plot_meeting.py`）。
+旧评审时期的训练曲线图已删除（11/5），可从 git 历史恢复；现行图见 `rl/figures/fig1_process_quality.png`、`fig2_rlvr_rounds.png`（`rl/plot_meeting.py`）。
 
 **图 1：普通训练 4 个 epoch 的逐步指标**（`train_c_4epochs.png`）
 
@@ -563,7 +563,7 @@ token 数、耗时。
 | 内容 | 路径 |
 |---|---|
 | 本文件（完整实验记录） | `rl/EXPERIMENT_FULL.md`；一小时汇报版见 `rl/EXPERIMENT.md` |
-| 图 | `rl/figures/fig1_process_quality.png`、`fig2_accuracy_truncation.png`（`rl/plot_meeting.py` 生成） |
+| 图 | `rl/figures/fig1_process_quality.png`、`fig2_rlvr_rounds.png`（`rl/plot_meeting.py` 生成） |
 | 训练逐步指标 | `rl/results/*__metrics.jsonl` |
 | 评测每题汇总 | `rl/results/*__eval.csv`、`*__eval18.csv`（`rl/compare_evals.py` 比较） |
 | 训练集标签（旧评审） | `rl/data/labels/louislzh-aime-ro-q9b-v1__gpt-5.6-luna.jsonl` |
