@@ -76,27 +76,28 @@ def advantages(rewards):
 # ---------------------------------------------------------------------------
 
 def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
-    from torch.distributed.checkpoint.state_dict import StateDictOptions, get_model_state_dict
+    """Every rank all-gathers each parameter (FSDP2 DTensor -> full tensor), keeps a 1/world slice in bf16 on the CPU
+    and writes it as one safetensors shard; rank 0 writes the index and copies config/tokenizer files; then every
+    rank's vLLM engine reloads the directory in place. (get_model_state_dict(full_state_dict=True, cpu_offload=True)
+    materialises the dict on rank 0 only, so it cannot be used for parallel writing.)"""
     from safetensors.torch import save_file
     t0 = time.time()
-    sd = get_model_state_dict(policy, options=StateDictOptions(full_state_dict=True, cpu_offload=True))
     out = os.path.join(sync_dir, f"step{step}")
     if rank == 0:
         shutil.rmtree(sync_dir, ignore_errors=True)
         os.makedirs(out)
     dist.barrier()
-    names = sorted(sd)
-    mine = {}
-    for i, name in enumerate(names):
-        if i % world != rank:
-            continue
+    mine, index = {}, {}
+    fname = f"lm-{rank:02d}-of-{world:02d}.safetensors"
+    for i, (name, p) in enumerate(policy.named_parameters()):
+        full = p.full_tensor() if hasattr(p, "full_tensor") else p.data        # all ranks take part in the all-gather
         key = checkpoint_name(name)
-        if tied and key == "lm_head.weight":
-            continue                                     # vLLM reads lm_head from embed_tokens when tied
-        mine[key] = sd[name].to(torch.bfloat16).contiguous()
-    save_file(mine, os.path.join(out, f"lm-{rank:02d}-of-{world:02d}.safetensors"), metadata={"format": "pt"})
-    index = {k: f"lm-{rank:02d}-of-{world:02d}.safetensors" for k in mine}
-    del sd, mine
+        if i % world == rank and not (tied and key == "lm_head.weight"):
+            mine[key] = full.detach().to(torch.bfloat16).cpu().contiguous()
+            index[key] = fname
+        del full
+    save_file(mine, os.path.join(out, fname), metadata={"format": "pt"})
+    del mine
     all_index = [None] * world
     dist.all_gather_object(all_index, index)
     if rank == 0:
@@ -106,9 +107,9 @@ def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
         with open(os.path.join(out, "model.safetensors.index.json"), "w") as f:
             json.dump({"metadata": {}, "weight_map": weight_map}, f)
         for name in os.listdir(src_dir):           # config, tokenizer, generation config
-            p = os.path.join(src_dir, name)
-            if os.path.isfile(p) and not name.endswith((".safetensors", ".index.json")):
-                shutil.copy2(p, os.path.join(out, name))
+            q = os.path.join(src_dir, name)
+            if os.path.isfile(q) and not name.endswith((".safetensors", ".index.json")):
+                shutil.copy2(q, os.path.join(out, name))
     dist.barrier()
     llm.collective_rpc("reload_weights", kwargs={"weights_path": out})
     dist.barrier()
@@ -312,49 +313,52 @@ def main():
         acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / sum(len(rec["samples"]) for rec in recs)
         trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / sum(len(rec["samples"]) for rec in recs)
         if not groups:
-            log(rank, f"step {step + 1}: no usable group (all-correct {n_all_ok}, all-wrong {n_all_bad}); skipping update")
-            continue
-        # 4. one policy-gradient step, token-mean over the kept rollouts
-        t0 = time.time()
-        lr = args.lr * min(1.0, (step + 1) / args.warmup_steps) if args.warmup_steps else args.lr
-        for pg in opt.param_groups:
-            pg["lr"] = lr
-        keys = [(gi, si) for gi, g in enumerate(groups) for si in range(len(g["rec"]["samples"]))]
-        n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
-        full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
-        total_tokens = sum(n_tok.values())
-        mine = assign_to_ranks(keys, world, full_len)[rank]
-        acc = torch.zeros(4, device=dev, dtype=torch.float64)      # loss sum, entropy sum, tokens, tokens with adv>0
-        for key in mine:
-            dummy = key is None
-            k = min(keys, key=full_len) if dummy else key
-            g = groups[k[0]]; s = g["rec"]["samples"][k[1]]
-            ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
-            logp, ent = policy(ids, len(g["rec"]["prompt_ids"]))
-            adv = g["adv"][k[1]]
-            ratio = torch.exp(logp - logp.detach())                # == 1: on-policy, single update
-            tok_loss = -adv * ratio
-            scale = 0.0 if dummy else world / total_tokens
-            (tok_loss.sum() * scale).backward()
-            if not dummy:
-                with torch.no_grad():
-                    n = float(logp.numel())
-                    acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0],
-                                        device=dev, dtype=torch.float64)
-        gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
-        gn = gn.full_tensor() if hasattr(gn, "full_tensor") else gn
-        opt.step(); opt.zero_grad(set_to_none=True)
-        dist.all_reduce(acc)
-        t_train = time.time() - t0
-        tok_total = acc[2].item()
-        m = {"step": step + 1, "lr": lr, "rule": args.rule, "sampled_problems": len(recs), "groups": len(groups),
-             "all_correct": n_all_ok, "all_wrong": n_all_bad, "rollouts": len(keys), "tokens": int(tok_total),
-             "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
-             "mean_reward": round(sum(sum(g["rewards"]) for g in groups) / len(keys), 4),
-             "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
-             "pos_adv_token_frac": acc[3].item() / tok_total, "grad_norm": float(gn),
-             "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(t_train, 1),
-             "sec": round(time.time() - t_step, 1)}
+            log(rank, f"step {step + 1}: no usable group (all-correct {n_all_ok}, all-wrong {n_all_bad}); no update")
+            m = {"step": step + 1, "rule": args.rule, "sampled_problems": len(recs), "groups": 0, "all_correct": n_all_ok,
+                 "all_wrong": n_all_bad, "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
+                 "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec": round(time.time() - t_step, 1)}
+        else:
+            # 4. one policy-gradient step, token-mean over the kept rollouts
+            t0 = time.time()
+            lr = args.lr * min(1.0, (step + 1) / args.warmup_steps) if args.warmup_steps else args.lr
+            for pg in opt.param_groups:
+                pg["lr"] = lr
+            keys = [(gi, si) for gi, g in enumerate(groups) for si in range(len(g["rec"]["samples"]))]
+            n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
+            full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
+            total_tokens = sum(n_tok.values())
+            mine = assign_to_ranks(keys, world, full_len)[rank]
+            acc = torch.zeros(4, device=dev, dtype=torch.float64)      # loss sum, entropy sum, tokens, tokens with adv>0
+            for key in mine:
+                dummy = key is None
+                k = min(keys, key=full_len) if dummy else key
+                g = groups[k[0]]; s = g["rec"]["samples"][k[1]]
+                ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
+                logp, ent = policy(ids, len(g["rec"]["prompt_ids"]))
+                adv = g["adv"][k[1]]
+                ratio = torch.exp(logp - logp.detach())                # == 1: on-policy, single update
+                tok_loss = -adv * ratio
+                scale = 0.0 if dummy else world / total_tokens
+                (tok_loss.sum() * scale).backward()
+                if not dummy:
+                    with torch.no_grad():
+                        n = float(logp.numel())
+                        acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0],
+                                            device=dev, dtype=torch.float64)
+            gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
+            gn = gn.full_tensor() if hasattr(gn, "full_tensor") else gn
+            opt.step(); opt.zero_grad(set_to_none=True)
+            dist.all_reduce(acc)
+            t_train = time.time() - t0
+            tok_total = acc[2].item()
+            m = {"step": step + 1, "lr": lr, "rule": args.rule, "sampled_problems": len(recs), "groups": len(groups),
+                 "all_correct": n_all_ok, "all_wrong": n_all_bad, "rollouts": len(keys), "tokens": int(tok_total),
+                 "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
+                 "mean_reward": round(sum(sum(g["rewards"]) for g in groups) / len(keys), 4),
+                 "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
+                 "pos_adv_token_frac": acc[3].item() / tok_total, "grad_norm": float(gn),
+                 "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(t_train, 1),
+                 "sec": round(time.time() - t_step, 1)}
         log(rank, json.dumps(m))
         if rank == 0:
             with open(metrics_path, "a") as f:
