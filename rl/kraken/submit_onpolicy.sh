@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Submit an on-policy GRPO run (one node).   rl/kraken/submit_onpolicy.sh NAME MODEL RULE [SEED] ["TRAIN_ARGS"]
+#   RULE: answer | random | finish (rl/train_onpolicy.py)
+#   e.g. rl/kraken/submit_onpolicy.sh louislzh-aime-op-answer-s0 Qwen3.5-9B answer 0
+#        rl/kraken/submit_onpolicy.sh louislzh-aime-op-smoke Qwen3.5-9B answer 0 "--steps 2 --group-size 8 --sample-problems 4 --problems-per-step 2 --max-tokens 2048 --eval-every 2 --eval-n 8 --eval-limit 4 --ckpt-every 2"
+# env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (5), IMAGE. Only sonic/ermis queues.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export NAME=$1 MODEL=$2 RULE=$3 SEED=${4:-0} TRAIN_ARGS=${5:-}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-5}
+export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
+[ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
+case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
+case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
+case "$RULE" in answer|random|finish) ;; *) echo "unknown rule $RULE" >&2; exit 1;; esac
+CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
+export CODE_ID
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${RULE} ${SEED} ${TRAIN_ARGS} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE}' \
+  < rl/kraken/onpolicy_job.yaml.tmpl > "/tmp/$NAME.yaml"
+case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
+echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL, rule $RULE, seed $SEED, args: ${TRAIN_ARGS:-defaults})"
+kraken jobs create -p obsidian -i "/tmp/$NAME.yaml"

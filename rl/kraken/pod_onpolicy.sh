@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Pod entry for on-policy GRPO (rl/train_onpolicy.py), one node. Needs CODE_ID, MODEL, RULE, JOB_NAME; optional
+# TRAIN_ARGS (extra flags), NGPU (8), SEED (0). Resumes from the latest ckpt_step<k> under the job's S3 prefix.
+# Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$JOB_NAME/{metrics.jsonl,
+# eval32/step<k>/<task>/shard_*.jsonl.gz, ckpt_step<k>/, train.log, TRAIN_DONE, DONE.json}
+set -euo pipefail
+: "${CODE_ID:?}" "${MODEL:?}" "${RULE:?}" "${JOB_NAME:?}"
+export USER=${USER:-louislzh} HOME=${HOME:-/tmp/home}; mkdir -p "$HOME"
+aws configure set default.s3.max_concurrent_requests 64
+W=/tmp/aime; C=$W/code; rm -rf "$W/train"; mkdir -p "$C" "$W/train"
+aws s3 cp "s3://agi-dataprep-us-east-1/louislzh/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
+[ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
+cd "$C"
+S=s3://agi-dataprep-us-east-1/louislzh
+OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$JOB_NAME
+NG=${NGPU:-8}
+if aws s3 ls "$OUT/TRAIN_DONE" >/dev/null 2>&1; then echo "$JOB_NAME already finished"; exit 0; fi
+
+aws s3 sync "$S/lbr/models/$MODEL" "$W/models/$MODEL" --only-show-errors &
+if [ ! -x /tmp/vllm_env/bin/python ]; then
+  aws s3 sync "$S/lbr/env/vllm-0.30.0/wheels" /tmp/vllm_wheels --only-show-errors
+  aws s3 sync "$S/aime/env/wheels" /tmp/aime_wheels --only-show-errors
+  python -m venv /tmp/vllm_env && /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels vllm==0.30.0
+  /tmp/vllm_env/bin/pip install -q --no-index --find-links /tmp/vllm_wheels --find-links /tmp/aime_wheels \
+    flash-linear-attention==0.5.2 fla-core==0.5.2
+fi
+wait
+# resume: latest checkpoint on S3
+RESUME=(); last=$(aws s3 ls "$OUT/" | awk '{print $2}' | grep -oE 'ckpt_step[0-9]+' | sed 's/ckpt_step//' | sort -n | tail -1 || true)
+if [ -n "$last" ]; then
+  aws s3 sync "$OUT/ckpt_step$last" "$W/models/resume" --only-show-errors
+  RESUME=(--resume-from "$W/models/resume" --start-step "$last")
+  aws s3 cp "$OUT/metrics.jsonl" "$W/train/metrics.jsonl" --only-show-errors 2>/dev/null || true
+  echo "resuming from step $last"
+fi
+echo "inputs ready $(date -u +%FT%TZ)"; nvidia-smi -L || true
+PY=/tmp/vllm_env/bin/python
+export NCCL_DEBUG=WARN
+set +e
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True OMP_NUM_THREADS=8 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 \
+  $PY -m torch.distributed.run --standalone --nproc_per_node "$NG" rl/train_onpolicy.py --model "$W/models/$MODEL" \
+    --rule "$RULE" --seed "${SEED:-0}" --out "$W/train" --upload "$OUT" "${RESUME[@]}" ${TRAIN_ARGS:-} 2>&1 | tee "$W/train/train.log"
+rc=${PIPESTATUS[0]}
+set -e
+aws s3 cp "$W/train/train.log" "$OUT/train.log" --only-show-errors || true
+[ -f "$W/train/metrics.jsonl" ] && aws s3 cp "$W/train/metrics.jsonl" "$OUT/metrics.jsonl" --only-show-errors
+[ "$rc" = 0 ] || { echo "training failed (rc $rc)"; exit "$rc"; }
+printf '{"code_id": "%s", "code_git": "%s", "model": "%s", "rule": "%s", "seed": %s, "train_args": "%s", "finished": "%s"}\n' \
+  "$CODE_ID" "$(sed -n 2p CODE_ID)" "$MODEL" "$RULE" "${SEED:-0}" "${TRAIN_ARGS:-}" "$(date -u +%FT%TZ)" |
+  aws s3 cp - "$OUT/DONE.json" --only-show-errors
+echo "ONPOLICY_DONE $OUT"
