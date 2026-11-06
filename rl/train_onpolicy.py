@@ -202,6 +202,9 @@ def main():
     ap.add_argument("--eval-task", action="append", default=None, help="name=path (repeatable); default eval + eval18")
     ap.add_argument("--eval-limit", type=int, default=None)
     ap.add_argument("--ckpt-every", type=int, default=100)
+    ap.add_argument("--stop-after-idle", type=int, default=20,
+                    help="stop (final checkpoint + eval) after this many consecutive steps without a usable group, "
+                         "e.g. the finish rule once nothing is truncated any more")
     args = ap.parse_args()
     if args.eval_task is None:
         root = os.path.dirname(HERE)
@@ -290,6 +293,7 @@ def main():
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     sync_dir = os.path.join(args.out, "_sync")
     rng_reward = random.Random(args.seed * 7 + 1)
+    idle_streak = 0
     for step in range(args.start_step, args.steps):
         t_step = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)
@@ -365,12 +369,18 @@ def main():
                 f.write(json.dumps(m) + "\n")
             if args.upload and (step + 1) % 10 == 0:
                 s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
-        last = step + 1 == args.steps
+        idle_streak = idle_streak + 1 if not groups else 0
+        stop_idle = args.stop_after_idle and idle_streak >= args.stop_after_idle
+        if stop_idle:
+            log(rank, f"{idle_streak} consecutive steps without a usable group: the reward has no variance left; stopping")
+        last = step + 1 == args.steps or stop_idle
         if args.ckpt_every and ((step + 1) % args.ckpt_every == 0 or last):
             save_ckpt(step + 1)
         if args.eval_every and ((step + 1) % args.eval_every == 0 or last):
             sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step + 1)
             evaluate(step + 1)
+        if stop_idle:
+            break
     if rank == 0 and args.upload:
         s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
         subprocess.run(["bash", "-c", f"date -u +%FT%TZ | aws s3 cp - {args.upload}/TRAIN_DONE --only-show-errors"], check=False)
