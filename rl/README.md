@@ -206,3 +206,27 @@ aws s3 sync s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/ro
 # ... judge (submit_judge.sh, sharded), then collect_judge.py buffer judge_<a>_k_r<k> louislzh-aime-ro-<a>-k-r<k> --jobs ...
 rl/kraken/submit_round.sh <a> <k>        # TAG=k JUDGE=kimi-k2.6 by default
 ```
+
+
+## On-policy GRPO (started 11/6)
+
+The two-phase runs above are off-policy and tiny (25 steps per round, lr 1e-6, KL < 0.004): the five reward rules did not
+separate, and we cannot tell "insensitive" from "did not move". `rl/train_onpolicy.py` is standard on-policy GRPO on one
+node: each rank holds an FSDP shard of the policy and its own in-process vLLM engine (TP=1, 45% of the GPU); every step
+the current weights are exported (per-parameter all-gather, bf16 safetensors in /tmp) and reloaded into vLLM in place
+(`collective_rpc("reload_weights")`, ~6 s), 12 problems x 32 rollouts are sampled (4 per rank, 16,384-token cap), the
+first 8 groups with mixed outcomes are kept, advantages are group-normalised, and ONE gradient step is taken (ratio = 1,
+no clipping needed). lr 2e-6, 400 steps (~5 passes over the 812 problems). Evaluation (180 problems x 32, 16k) and a
+checkpoint every 100 steps; resume from the latest checkpoint on S3.
+
+Reward rules without a judge: `answer` (standard RLVR), `random` (per group r ~ Bernoulli(group accuracy): same
+advantage scale, zero information; the spurious-reward control), `finish` (1 iff the rollout finished).
+
+```bash
+rl/kraken/submit_onpolicy.sh louislzh-aime-op-answer-s0 Qwen3.5-9B answer 0          # one node, ~30-35 h
+# base model at the 16k cap (the old 8k baseline is not comparable)
+rl/kraken/submit_rollout.sh louislzh-aime-ro-q9b-ev32-16k Qwen3.5-9B "eval=... eval18=..." 32 16384
+python rl/summarize_rollouts.py s3://.../train/louislzh-aime-op-answer-s0/eval32/step400
+```
+Launched 11/6: answer / random / finish x seeds 0-2. Judged rules (reward clean / flawed) on-policy would need the
+judge inside the loop (chunked: sample 64 problems, judge on a pool of nodes, train 4 steps); not implemented yet.
