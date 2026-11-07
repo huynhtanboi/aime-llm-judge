@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pod entry for on-policy GRPO (rl/train_onpolicy.py), one node. Needs CODE_ID, MODEL, RULE, JOB_NAME; optional
-# TRAIN_ARGS (extra flags), NGPU (8), SEED (0). Resumes from the latest ckpt_step<k> under the job's S3 prefix.
+# TRAIN_ARGS (extra flags), NGPU (8), SEED (0), RESUME_JOB (an earlier job whose latest checkpoint to continue from when
+# this job has none yet). Resumes from the latest ckpt_step<k> under the job's S3 prefix.
 # Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$JOB_NAME/{metrics.jsonl,
 # eval32/step<k>/<task>/shard_*.jsonl.gz, ckpt_step<k>/, train.log, TRAIN_DONE, DONE.json}
 set -euo pipefail
@@ -25,13 +26,19 @@ if [ ! -x /tmp/vllm_env/bin/python ]; then
     flash-linear-attention==0.5.2 fla-core==0.5.2
 fi
 wait
-# resume: latest checkpoint on S3
-RESUME=(); last=$(aws s3 ls "$OUT/" | awk '{print $2}' | grep -oE 'ckpt_step[0-9]+' | sed 's/ckpt_step//' | sort -n | tail -1 || true)
+# resume: latest checkpoint on S3 under this job, else under RESUME_JOB (a preempted-to-death predecessor)
+latest() { aws s3 ls "$1/" 2>/dev/null | awk '{print $2}' | grep -oE 'ckpt_step[0-9]+' | sed 's/ckpt_step//' | sort -n | tail -1 || true; }
+SRC=$OUT; last=$(latest "$OUT")
+if [ -z "$last" ] && [ -n "${RESUME_JOB:-}" ]; then
+  SRC=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$RESUME_JOB; last=$(latest "$SRC")
+fi
+RESUME=()
 if [ -n "$last" ]; then
-  aws s3 sync "$OUT/ckpt_step$last" "$W/models/resume" --only-show-errors
+  aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
   RESUME=(--resume-from "$W/models/resume" --start-step "$last")
-  aws s3 cp "$OUT/metrics.jsonl" "$W/train/metrics.jsonl" --only-show-errors 2>/dev/null || true
-  echo "resuming from step $last"
+  aws s3 cp "$SRC/metrics.jsonl" - 2>/dev/null | awk -v n="$last" 'BEGIN{ok=1} { if (match($0, /"step": ([0-9]+)/, a) && a[1] > n) ok=0; if (ok) print }' > "$W/train/metrics.jsonl" || true
+  [ "$SRC" = "$OUT" ] || aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true
+  echo "resuming from step $last of $SRC"
 fi
 echo "inputs ready $(date -u +%FT%TZ)"; nvidia-smi -L || true
 PY=/tmp/vllm_env/bin/python

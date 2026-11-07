@@ -201,7 +201,7 @@ def main():
     ap.add_argument("--eval-n", type=int, default=32)
     ap.add_argument("--eval-task", action="append", default=None, help="name=path (repeatable); default eval + eval18")
     ap.add_argument("--eval-limit", type=int, default=None)
-    ap.add_argument("--ckpt-every", type=int, default=100)
+    ap.add_argument("--ckpt-every", type=int, default=25)
     ap.add_argument("--stop-after-idle", type=int, default=20,
                     help="stop (final checkpoint + eval) after this many consecutive steps without a usable group, "
                          "e.g. the finish rule once nothing is truncated any more")
