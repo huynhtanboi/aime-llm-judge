@@ -1,25 +1,32 @@
-"""On-policy GRPO, one node: every step samples fresh rollouts from the CURRENT policy with vLLM, computes rewards
-and group-normalised advantages, and takes ONE gradient step (so the importance ratio is exactly 1 and the PPO clip is
-inactive: this is plain on-policy policy gradient with GRPO advantages).
+"""On-policy GRPO, one node. Every chunk samples fresh rollouts from the CURRENT policy with vLLM, scores them (rule
+check, and for the judged rules the Kimi judge through the S3 judge queue), computes group-normalised advantages and
+takes `--steps-per-chunk` gradient steps on minibatches of `--problems-per-step` groups. With one step per chunk
+(the default for the unjudged rules) the importance ratio is exactly 1 and the PPO clip is inactive; with several
+steps per chunk the old log-probs are computed once per chunk and the standard clipped surrogate is used.
 
     torchrun --standalone --nproc_per_node 8 rl/train_onpolicy.py --model /tmp/aime/models/Qwen3.5-9B \
-        --problems rl/data/train_pool.jsonl --rule answer --steps 400 --out /tmp/aime/train --upload s3://.../train/<job>
+        --rule answer --steps 400 --out /tmp/aime/train --upload s3://.../train/<job>
+    ... --rule clean --judge-prefix q4 --judge-shards 4 --chunk-problems 48 --steps-per-chunk 6 --group-size 16
 
 Per rank: one FSDP shard of the policy AND one in-process vLLM engine (TP=1) on the same GPU (vLLM is created first
-with gpu_memory_utilization ~0.45; the FSDP state fits beside it). Each step:
-  1. weights of the current policy -> HF-layout safetensors in RAM (/tmp, every rank writes a slice) ->
-     every rank's vLLM engine reloads them in place (collective_rpc("reload_weights"));
-  2. the same `--sample-problems` problems on every rank (deterministic schedule), each rank samples G/world
-     rollouts per problem with its own seed; rollouts are all-gathered;
-  3. reward rule -> rewards; groups with zero reward variance are dropped; the first `--problems-per-step` usable
-     groups are kept; advantages = (r - mean) / (std + 1e-6) within the group;
-  4. token-mean policy-gradient loss over all kept rollouts, AdamW step.
-Reward rules (no judge needed): answer (1 iff final answer correct; truncated = 0), random (per group, r_i ~
-Bernoulli(group accuracy): same advantage scale, no information), finish (1 iff the rollout finished).
-Every --eval-every steps (and at the end): held-out evaluation (--eval-task, --eval-n rollouts per problem) written as
-rollout.py shards under <out>/eval32/step<k>/<task>/ and uploaded; HF checkpoint saved at the end (and --ckpt-every).
-Resume: --resume-from <ckpt dir> --start-step k (optimizer state starts fresh).
-metrics.jsonl: one line per step.
+with gpu_memory_utilization ~0.45; the FSDP state fits beside it). Weight sync: every rank all-gathers each parameter,
+writes a 1/world slice as bf16 safetensors to /tmp, and every engine reloads the directory in place.
+
+Reward rules
+  answer   1 iff the final answer is correct (truncated = 0)                       standard RLVR
+  random   per group r_i ~ Bernoulli(group accuracy): same advantage scale, no information (spurious-reward control)
+  finish   1 iff the rollout finished
+  clean    judge: correct & error-free reasoning 1, wrong 0, correct & flawed EXCLUDED
+  flawed   judge: correct & flawed 1, wrong 0, correct & clean EXCLUDED
+  clean_pen  correct & clean 1, correct & flawed 0, wrong 0
+Judged rules send the correct rollouts of mixed groups as a task file to s3://.../aime/judge_in/<judge-prefix>/ and
+wait until persistent judge workers (rl/kraken/submit_judge.sh ... QUEUE_PREFIX=<judge-prefix>) have finished all
+shards (markers under judge_claims/<prefix>/<task>/<shard>.done; verdicts under judge_bytask/<task>/).
+
+Outputs under --out (mirrored to --upload): metrics.jsonl (one line per step), eval32/step<k>/<task>/ (held-out
+evaluation every --eval-every steps, rollout.py shard format), ckpt_step<k>/ (HF checkpoint every --ckpt-every),
+train_rollouts/step<k>/train/ (the chunk's rollouts every --snapshot-every steps, with judge labels when judged).
+Resume: --resume-from <ckpt dir> --start-step k (k must be a chunk boundary; optimizer state starts fresh).
 """
 import os
 import sys
@@ -46,15 +53,26 @@ sys.path.insert(0, HERE)
 from common import answer_ok, build_messages, ENABLE_THINKING, extract_answer_strict, load_problems_jsonl  # noqa: E402
 from train_grpo import assign_to_ranks, build_policy, checkpoint_name, log, write_hf_checkpoint  # noqa: E402
 
-RULES = ("answer", "random", "finish")
+RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen")
+JUDGED = ("clean", "flawed", "clean_pen")
+S3_IN = "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in"
+S3_EG = "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime"
 
 
 # ---------------------------------------------------------------------------
 # rewards
 # ---------------------------------------------------------------------------
 
+def label_of(s):
+    """IC / GC / SC / UNK (correct but no judge verdict)."""
+    if not s["answer_ok"]:
+        return "IC"
+    ok = s.get("process_ok")
+    return "UNK" if ok is None else ("GC" if ok else "SC")
+
+
 def rewards_for(rule, samples, rng):
-    """samples: list of {answer_ok, finish_reason}; returns list of floats."""
+    """Returns a list of float rewards or None (excluded) per sample."""
     if rule == "answer":
         return [1.0 if s["answer_ok"] else 0.0 for s in samples]
     if rule == "finish":
@@ -62,13 +80,19 @@ def rewards_for(rule, samples, rng):
     if rule == "random":
         p = sum(s["answer_ok"] for s in samples) / len(samples)
         return [1.0 if rng.random() < p else 0.0 for _ in samples]
-    raise ValueError(rule)
+    table = {"clean": {"GC": 1.0, "IC": 0.0}, "flawed": {"SC": 1.0, "IC": 0.0},
+             "clean_pen": {"GC": 1.0, "SC": 0.0, "IC": 0.0}}[rule]
+    return [table.get(label_of(s)) for s in samples]
 
 
 def advantages(rewards):
-    m = sum(rewards) / len(rewards)
-    sd = (sum((r - m) ** 2 for r in rewards) / len(rewards)) ** 0.5
-    return [(r - m) / (sd + 1e-6) for r in rewards], sd
+    """rewards may contain None (excluded); returns (adv list with None kept, std over the included ones)."""
+    inc = [r for r in rewards if r is not None]
+    if len(inc) < 2:
+        return [None] * len(rewards), 0.0
+    m = sum(inc) / len(inc)
+    sd = (sum((r - m) ** 2 for r in inc) / len(inc)) ** 0.5
+    return [None if r is None else (r - m) / (sd + 1e-6) for r in rewards], sd
 
 
 # ---------------------------------------------------------------------------
@@ -78,8 +102,7 @@ def advantages(rewards):
 def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
     """Every rank all-gathers each parameter (FSDP2 DTensor -> full tensor), keeps a 1/world slice in bf16 on the CPU
     and writes it as one safetensors shard; rank 0 writes the index and copies config/tokenizer files; then every
-    rank's vLLM engine reloads the directory in place. (get_model_state_dict(full_state_dict=True, cpu_offload=True)
-    materialises the dict on rank 0 only, so it cannot be used for parallel writing.)"""
+    rank's vLLM engine reloads the directory in place."""
     from safetensors.torch import save_file
     t0 = time.time()
     out = os.path.join(sync_dir, f"step{step}")
@@ -121,7 +144,7 @@ def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
 # ---------------------------------------------------------------------------
 
 def sample(llm, tok, problems, n, max_tokens, seed):
-    """Returns per problem a list of n sample dicts (same fields as rollout.py)."""
+    """Returns per problem {id, gt, prompt_ids, samples: [rollout.py-style sample dicts]}."""
     from vllm import SamplingParams
     prompts, prompt_ids = [], []
     for p in problems:
@@ -158,19 +181,77 @@ def gather_samples(local, world):
     return merged
 
 
-def write_shards(records, out_dir, task, world):
+def write_shards(records, out_dir, task, world, extra_keys=()):
     """rollout.py-compatible shards (problem-partitioned) so summarize/compare/judge tooling works unchanged."""
     os.makedirs(os.path.join(out_dir, task), exist_ok=True)
+    keep = ("sample_idx", "text", "response_ids", "finish_reason", "n_tokens", "pred", "answer_ok") + tuple(extra_keys)
     for i in range(world):
         with gzip.open(os.path.join(out_dir, task, f"shard_{i:02d}-of-{world:02d}.jsonl.gz"), "wt") as f:
             for rec in records[i::world]:
                 f.write(json.dumps({"id": rec["id"], "gt": rec["gt"], "prompt_ids": rec["prompt_ids"],
-                                    "samples": rec["samples"]}) + "\n")
+                                    "samples": [{k: s.get(k) for k in keep if k in s} for s in rec["samples"]]}) + "\n")
 
 
 def s3cp(src, dst, recursive=False):
     cmd = ["aws", "s3", "cp", src, dst, "--only-show-errors"] + (["--recursive"] if recursive else [])
     subprocess.run(cmd, check=False)
+
+
+def s3ls(prefix):
+    r = subprocess.run(["aws", "s3", "ls", prefix.rstrip("/") + "/"], capture_output=True, text=True)
+    return [l.split()[-1] for l in r.stdout.splitlines() if l.strip()] if r.returncode == 0 else []
+
+
+# ---------------------------------------------------------------------------
+# judge through the S3 queue
+# ---------------------------------------------------------------------------
+
+def judge_chunk(recs, problem_text, args, task, rank, poll=30):
+    """Rank 0: upload the correct rollouts of mixed groups as a judge task, wait for all shards, read verdicts.
+    Returns {(id, sample_idx): process_ok or None} on every rank (broadcast)."""
+    verdicts = {}
+    if rank == 0:
+        tasks = []
+        for rec in recs:
+            oks = [s["answer_ok"] for s in rec["samples"]]
+            if not (0 < sum(oks) < len(oks)):
+                continue
+            for s in rec["samples"]:
+                if s["answer_ok"]:
+                    tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"]}, "problem_idx": rec["id"],
+                                  "problem": problem_text[rec["id"]], "gt_answer": rec["gt"], "solution": s["text"]})
+        local = f"/tmp/{task}.jsonl.gz"
+        with gzip.open(local, "wt") as f:
+            for t in tasks:
+                f.write(json.dumps(t, ensure_ascii=False) + "\n")
+        s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz")
+        claims = f"{S3_EG}/judge_claims/{args.judge_prefix}/{task}"
+        t0 = time.time(); last_done = -1; t_progress = t0
+        while True:
+            done = sum(1 for n in s3ls(claims) if n.endswith(".done"))
+            if done != last_done:
+                last_done, t_progress = done, time.time()
+            if done >= args.judge_shards:
+                break
+            if time.time() - t_progress > args.judge_timeout:
+                raise RuntimeError(f"judge made no progress on {task} for {args.judge_timeout}s ({done}/{args.judge_shards} shards)")
+            time.sleep(poll)
+        rows = []
+        for name in s3ls(f"{S3_EG}/judge_bytask/{task}"):
+            s3cp(f"{S3_EG}/judge_bytask/{task}/{name}", f"/tmp/{task}.{name}")
+            rows += [json.loads(l) for l in open(f"/tmp/{task}.{name}") if l.strip()]
+        for r in rows:
+            k = (r["id"], r["sample_idx"])
+            if r.get("judge_error"):
+                verdicts.setdefault(k, None)
+            else:
+                verdicts[k] = bool(r["process_ok"])
+        n_err = sum(1 for v in verdicts.values() if v is None)
+        log(rank, f"judge: {len(tasks)} sent, {len(verdicts)} verdicts ({n_err} failed) in {(time.time() - t0) / 60:.1f} min")
+        verdicts = {f"{k[0]}|{k[1]}": v for k, v in verdicts.items()}
+    obj = [verdicts]
+    dist.broadcast_object_list(obj, src=0)
+    return obj[0]
 
 
 # ---------------------------------------------------------------------------
@@ -185,32 +266,45 @@ def main():
     ap.add_argument("--problems", default=os.path.join(HERE, "data", "train_pool.jsonl"))
     ap.add_argument("--rule", required=True, choices=RULES)
     ap.add_argument("--steps", type=int, default=400)
-    ap.add_argument("--problems-per-step", type=int, default=8, help="usable (mixed-outcome) groups per step")
-    ap.add_argument("--sample-problems", type=int, default=12, help="problems sampled per step (oversampling)")
+    ap.add_argument("--chunk-problems", type=int, default=None, help="problems sampled per chunk (default: --sample-problems)")
+    ap.add_argument("--sample-problems", type=int, default=12, help="(unjudged rules) problems sampled per step")
+    ap.add_argument("--steps-per-chunk", type=int, default=1)
+    ap.add_argument("--problems-per-step", type=int, default=8, help="usable groups per gradient step")
     ap.add_argument("--group-size", type=int, default=32, help="rollouts per problem, split over ranks")
     ap.add_argument("--max-tokens", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=2e-6)
     ap.add_argument("--warmup-steps", type=int, default=10)
+    ap.add_argument("--clip", type=float, default=0.2, help="PPO clip (only matters with --steps-per-chunk > 1)")
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
-    ap.add_argument("--chunk", type=int, default=1024)
+    ap.add_argument("--chunk", type=int, default=1024, help="tokens per LM-head chunk")
     ap.add_argument("--gpu-mem", type=float, default=0.45, help="vLLM share of each GPU")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--upload", default=None, help="s3 prefix for metrics, eval shards and checkpoints")
+    ap.add_argument("--upload", default=None, help="s3 prefix for metrics, eval shards, snapshots and checkpoints")
     ap.add_argument("--eval-every", type=int, default=100)
     ap.add_argument("--eval-n", type=int, default=32)
     ap.add_argument("--eval-task", action="append", default=None, help="name=path (repeatable); default eval + eval18")
     ap.add_argument("--eval-limit", type=int, default=None)
     ap.add_argument("--ckpt-every", type=int, default=25)
+    ap.add_argument("--snapshot-every", type=int, default=25, help="save the chunk's rollouts every k steps (0 = never)")
     ap.add_argument("--stop-after-idle", type=int, default=20,
-                    help="stop (final checkpoint + eval) after this many consecutive steps without a usable group, "
-                         "e.g. the finish rule once nothing is truncated any more")
+                    help="stop after this many consecutive steps without a usable group (e.g. finish rule at 16k)")
+    ap.add_argument("--judge-prefix", default=None, help="judge_in/<prefix>/ watched by the judge workers (judged rules)")
+    ap.add_argument("--judge-shards", type=int, default=4, help="NSHARDS of the judge workers on that prefix")
+    ap.add_argument("--judge-timeout", type=int, default=3 * 3600, help="seconds without judge progress before failing")
     args = ap.parse_args()
     if args.eval_task is None:
         root = os.path.dirname(HERE)
         args.eval_task = [f"eval={root}/data/problems/aime_2024_2026.jsonl", f"eval18={root}/data/problems/aime_2018_2020.jsonl"]
+    judged = args.rule in JUDGED
+    if judged and not args.judge_prefix:
+        raise SystemExit("judged rules need --judge-prefix")
+    if args.chunk_problems is None:
+        args.chunk_problems = args.sample_problems
+    if args.start_step % args.steps_per_chunk:
+        raise SystemExit("--start-step must be a multiple of --steps-per-chunk")
 
-    dist.init_process_group("nccl", timeout=datetime.timedelta(hours=3))
+    dist.init_process_group("nccl", timeout=datetime.timedelta(hours=6))
     rank, world = dist.get_rank(), dist.get_world_size()
     dev = torch.device("cuda", 0)
     torch.cuda.set_device(dev)
@@ -220,6 +314,7 @@ def main():
     if args.group_size % world:
         raise SystemExit("--group-size must be a multiple of the number of ranks")
     n_per_rank = args.group_size // world
+    run_tag = os.path.basename(args.upload.rstrip("/")) if args.upload else f"local{args.seed}"
 
     # ----- vLLM first (it checks free memory at startup), then the FSDP policy beside it -----
     from transformers import AutoTokenizer
@@ -245,16 +340,18 @@ def main():
               f"{torch.cuda.memory_allocated() / 2**30:.1f} GiB torch + vLLM")
 
     problems = load_problems_jsonl(args.problems)
+    problem_text = {p["id"]: p["problem"] for p in problems}
     eval_sets = []
     for spec in args.eval_task:
         name, path = spec.split("=", 1)
         eval_sets.append((name, load_problems_jsonl(path)[: args.eval_limit]))
+    chunks_per_epoch = len(problems) // args.chunk_problems
 
-    def schedule(step):           # the same problems on every rank: deterministic in (seed, step)
-        rng = random.Random(f"{args.seed}:{step // (len(problems) // args.sample_problems)}")
+    def schedule(chunk):          # the same problems on every rank: deterministic in (seed, chunk)
+        rng = random.Random(f"{args.seed}:{chunk // chunks_per_epoch}")
         order = list(range(len(problems))); rng.shuffle(order)
-        k = step % (len(problems) // args.sample_problems)
-        return [problems[i] for i in order[k * args.sample_problems:(k + 1) * args.sample_problems]]
+        k = chunk % chunks_per_epoch
+        return [problems[i] for i in order[k * args.chunk_problems:(k + 1) * args.chunk_problems]]
 
     def evaluate(step):
         t0 = time.time()
@@ -290,101 +387,175 @@ def main():
         del sd
         dist.barrier()
 
+    def snapshot(step, recs):
+        if rank == 0:
+            d = os.path.join(args.out, "train_rollouts", f"step{step}")
+            write_shards(recs, d, "train", world, extra_keys=("process_ok", "label", "reward"))
+            if args.upload:
+                s3cp(os.path.join(d, "train"), f"{args.upload}/train_rollouts/step{step}/train", recursive=True)
+        dist.barrier()
+
+    def logp_all(keys, groups, grad=False):
+        """Per-rollout log-probs (and entropies) of the current policy; every rank gets the full dict."""
+        full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"])  # noqa: E731
+        mine = assign_to_ranks(keys, world, full_len)[rank]
+        local = {}
+        with torch.no_grad():
+            for key in mine:
+                k = min(keys, key=full_len) if key is None else key
+                g = groups[k[0]]; s = g["rec"]["samples"][k[1]]
+                ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
+                lp, _ = policy(ids, len(g["rec"]["prompt_ids"]))
+                if key is not None:
+                    local[key] = lp.float().cpu()
+        allp = [None] * world
+        dist.all_gather_object(allp, local)
+        out = {}
+        for d in allp:
+            out.update(d)
+        return out
+
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     sync_dir = os.path.join(args.out, "_sync")
     rng_reward = random.Random(args.seed * 7 + 1)
     for _ in range(args.start_step):            # keep the random-reward stream aligned with an uninterrupted run
         rng_reward.random()
     idle_streak = 0
-    if (args.start_step and args.eval_every and args.start_step % args.eval_every == 0
-            and not os.path.isdir(os.path.join(args.out, "eval32", f"step{args.start_step}"))):
-        log(rank, f"resumed at step {args.start_step}: its evaluation is missing (preempted during eval), running it now")
-        evaluate(args.start_step)
-    for step in range(args.start_step, args.steps):
-        t_step = time.time()
+    step = args.start_step
+    if (step and args.eval_every and step % args.eval_every == 0
+            and not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}"))):
+        log(rank, f"resumed at step {step}: its evaluation is missing (preempted during eval), running it now")
+        evaluate(step)
+    chunk = step // args.steps_per_chunk
+    while step < args.steps:
+        t_chunk = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)
         t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step) if step > args.start_step else 0.0
-        # 2. sample
+        # 2. sample the chunk
         t0 = time.time()
-        probs = schedule(step)
-        local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * step)
+        probs = schedule(chunk)
+        local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
         recs = gather_samples(local, world)
         t_gen = time.time() - t0
-        # 3. rewards and advantages (identical on every rank: same records, same rng sequence)
-        groups, n_all_ok, n_all_bad = [], 0, 0
+        n_roll = sum(len(rec["samples"]) for rec in recs)
+        acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / n_roll
+        trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / n_roll
+        # 3. judge (judged rules), rewards, advantages: identical on every rank (same records, same rng sequence)
+        t0 = time.time(); jstats = {}
+        if judged:
+            task = f"{run_tag}_c{chunk}_{int(time.time()) % 100000}"
+            verd = judge_chunk(recs, problem_text, args, task, rank)
+            for rec in recs:
+                for s in rec["samples"]:
+                    if s["answer_ok"]:
+                        s["process_ok"] = verd.get(f"{rec['id']}|{s['sample_idx']}")
+            labs = [label_of(s) for rec in recs for s in rec["samples"]]
+            jstats = {"n_GC": labs.count("GC"), "n_SC": labs.count("SC"), "n_UNK": labs.count("UNK"), "n_IC": labs.count("IC"),
+                      "sec_judge": round(time.time() - t0, 1)}
+        groups, n_all_ok, n_all_bad, n_novar = [], 0, 0, 0
         for rec in recs:
             r = rewards_for(args.rule, rec["samples"], rng_reward)
             adv, sd = advantages(r)
+            for s, rr, a in zip(rec["samples"], r, adv):
+                s["label"] = label_of(s) if judged else ("C" if s["answer_ok"] else "I"); s["reward"] = rr
             if sd == 0:
                 n_all_ok += all(s["answer_ok"] for s in rec["samples"]); n_all_bad += not any(s["answer_ok"] for s in rec["samples"])
+                n_novar += 1
                 continue
-            if len(groups) < args.problems_per_step:
-                groups.append({"rec": rec, "rewards": r, "adv": adv})
-        acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / sum(len(rec["samples"]) for rec in recs)
-        trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / sum(len(rec["samples"]) for rec in recs)
+            groups.append({"rec": rec, "rewards": r, "adv": adv})
+        if args.snapshot_every and (step // args.snapshot_every) != ((step + args.steps_per_chunk) // args.snapshot_every):
+            snapshot(step + args.steps_per_chunk, recs)
         if not groups:
-            log(rank, f"step {step + 1}: no usable group (all-correct {n_all_ok}, all-wrong {n_all_bad}); no update")
-            m = {"step": step + 1, "rule": args.rule, "sampled_problems": len(recs), "groups": 0, "all_correct": n_all_ok,
-                 "all_wrong": n_all_bad, "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
-                 "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec": round(time.time() - t_step, 1)}
+            idle_streak += args.steps_per_chunk
+            log(rank, f"chunk {chunk} (steps {step + 1}..{step + args.steps_per_chunk}): no usable group "
+                      f"(all-correct {n_all_ok}, all-wrong {n_all_bad}); no update")
+            m = {"step": step + args.steps_per_chunk, "rule": args.rule, "sampled_problems": len(recs), "groups": 0,
+                 "all_correct": n_all_ok, "all_wrong": n_all_bad, "batch_acc": round(acc_batch, 4),
+                 "batch_trunc": round(trunc_batch, 4), **jstats, "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1),
+                 "sec": round(time.time() - t_chunk, 1)}
+            if rank == 0:
+                with open(metrics_path, "a") as f:
+                    f.write(json.dumps(m) + "\n")
+            log(rank, json.dumps(m))
+            step += args.steps_per_chunk; chunk += 1
         else:
-            # 4. one policy-gradient step, token-mean over the kept rollouts
-            t0 = time.time()
-            lr = args.lr * min(1.0, (step + 1) / args.warmup_steps) if args.warmup_steps else args.lr
-            for pg in opt.param_groups:
-                pg["lr"] = lr
-            keys = [(gi, si) for gi, g in enumerate(groups) for si in range(len(g["rec"]["samples"]))]
-            n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
-            full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
-            total_tokens = sum(n_tok.values())
-            mine = assign_to_ranks(keys, world, full_len)[rank]
-            acc = torch.zeros(4, device=dev, dtype=torch.float64)      # loss sum, entropy sum, tokens, tokens with adv>0
-            for key in mine:
-                dummy = key is None
-                k = min(keys, key=full_len) if dummy else key
-                g = groups[k[0]]; s = g["rec"]["samples"][k[1]]
-                ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
-                logp, ent = policy(ids, len(g["rec"]["prompt_ids"]))
-                adv = g["adv"][k[1]]
-                ratio = torch.exp(logp - logp.detach())                # == 1: on-policy, single update
-                tok_loss = -adv * ratio
-                scale = 0.0 if dummy else world / total_tokens
-                (tok_loss.sum() * scale).backward()
-                if not dummy:
-                    with torch.no_grad():
-                        n = float(logp.numel())
-                        acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0],
-                                            device=dev, dtype=torch.float64)
-            gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
-            gn = gn.full_tensor() if hasattr(gn, "full_tensor") else gn
-            opt.step(); opt.zero_grad(set_to_none=True)
-            dist.all_reduce(acc)
-            t_train = time.time() - t0
-            tok_total = acc[2].item()
-            m = {"step": step + 1, "lr": lr, "rule": args.rule, "sampled_problems": len(recs), "groups": len(groups),
-                 "all_correct": n_all_ok, "all_wrong": n_all_bad, "rollouts": len(keys), "tokens": int(tok_total),
-                 "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
-                 "mean_reward": round(sum(sum(g["rewards"]) for g in groups) / len(keys), 4),
-                 "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
-                 "pos_adv_token_frac": acc[3].item() / tok_total, "grad_norm": float(gn),
-                 "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(t_train, 1),
-                 "sec": round(time.time() - t_step, 1)}
-        log(rank, json.dumps(m))
-        if rank == 0:
-            with open(metrics_path, "a") as f:
-                f.write(json.dumps(m) + "\n")
-            if args.upload and (step + 1) % 10 == 0:
-                s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
-        idle_streak = idle_streak + 1 if not groups else 0
+            idle_streak = 0
+            # 4. old log-probs (only needed for several updates per chunk), then the minibatch steps
+            all_keys = [(gi, si) for gi, g in enumerate(groups) for si in range(len(g["rec"]["samples"])) if g["adv"][si] is not None]
+            old = logp_all(all_keys, groups) if args.steps_per_chunk > 1 else None
+            order = list(range(len(groups))); random.Random(f"{args.seed}:{chunk}").shuffle(order)
+            per_step = max(1, min(args.problems_per_step, len(groups)))
+            for j in range(args.steps_per_chunk):
+                t0 = time.time()
+                gidx = [order[(j * per_step + i) % len(order)] for i in range(per_step)]   # cycles if the chunk is short
+                lr = args.lr * min(1.0, (step + 1) / args.warmup_steps) if args.warmup_steps else args.lr
+                for pg in opt.param_groups:
+                    pg["lr"] = lr
+                keys = [(gi, si) for gi in gidx for si in range(len(groups[gi]["rec"]["samples"])) if groups[gi]["adv"][si] is not None]
+                n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
+                full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
+                total_tokens = sum(n_tok.values())
+                mine = assign_to_ranks(keys, world, full_len)[rank]
+                acc = torch.zeros(6, device=dev, dtype=torch.float64)   # loss, entropy, tokens, tokens adv>0, clipped, kl
+                for key in mine:
+                    dummy = key is None
+                    k = min(keys, key=full_len) if dummy else key
+                    g = groups[k[0]]; s = g["rec"]["samples"][k[1]]
+                    ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
+                    logp, ent = policy(ids, len(g["rec"]["prompt_ids"]))
+                    adv = g["adv"][k[1]]
+                    if old is None:
+                        ratio = torch.exp(logp - logp.detach())              # == 1: single on-policy update
+                        tok_loss = -adv * ratio
+                        clipped = torch.zeros((), device=dev); kl = torch.zeros((), device=dev)
+                    else:
+                        o = old[k].to(dev)
+                        ratio = torch.exp(logp - o)
+                        pg1 = -adv * ratio
+                        pg2 = -adv * torch.clamp(ratio, 1 - args.clip, 1 + args.clip)
+                        tok_loss = torch.maximum(pg1, pg2)
+                        with torch.no_grad():
+                            clipped = (pg2 > pg1).sum().double(); d_ = o - logp.detach(); kl = (torch.exp(d_) - d_ - 1).sum().double()
+                    scale = 0.0 if dummy else world / total_tokens
+                    (tok_loss.sum() * scale).backward()
+                    if not dummy:
+                        with torch.no_grad():
+                            n = float(logp.numel())
+                            acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0,
+                                                 float(clipped), float(kl)], device=dev, dtype=torch.float64)
+                gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
+                gn = gn.full_tensor() if hasattr(gn, "full_tensor") else gn
+                opt.step(); opt.zero_grad(set_to_none=True)
+                dist.all_reduce(acc)
+                tok_total = acc[2].item()
+                step += 1
+                m = {"step": step, "chunk": chunk, "lr": lr, "rule": args.rule, "sampled_problems": len(recs),
+                     "usable_groups": len(groups), "groups": len(gidx), "all_correct": n_all_ok, "all_wrong": n_all_bad,
+                     "rollouts": len(keys), "tokens": int(tok_total), "batch_acc": round(acc_batch, 4),
+                     "batch_trunc": round(trunc_batch, 4),
+                     "mean_reward": round(sum(r for gi in gidx for r in groups[gi]["rewards"] if r is not None) / max(1, len(keys)), 4),
+                     "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
+                     "pos_adv_token_frac": acc[3].item() / tok_total, "clip_frac": acc[4].item() / tok_total,
+                     "kl_old": acc[5].item() / tok_total, "grad_norm": float(gn), **jstats,
+                     "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(time.time() - t0, 1)}
+                log(rank, json.dumps(m))
+                if rank == 0:
+                    with open(metrics_path, "a") as f:
+                        f.write(json.dumps(m) + "\n")
+            chunk += 1
+            del old
+        if rank == 0 and args.upload:
+            s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
         stop_idle = args.stop_after_idle and idle_streak >= args.stop_after_idle
         if stop_idle:
             log(rank, f"{idle_streak} consecutive steps without a usable group: the reward has no variance left; stopping")
-        last = step + 1 == args.steps or stop_idle
-        if args.ckpt_every and ((step + 1) % args.ckpt_every == 0 or last):
-            save_ckpt(step + 1)
-        if args.eval_every and ((step + 1) % args.eval_every == 0 or last):
-            sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step + 1)
-            evaluate(step + 1)
+        last = step >= args.steps or stop_idle
+        crossed = lambda every: every and (step // every) != ((step - args.steps_per_chunk) // every)   # noqa: E731
+        if crossed(args.ckpt_every) or last:
+            save_ckpt(step)
+        if crossed(args.eval_every) or last:
+            sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step)
+            evaluate(step)
         if stop_idle:
             break
     if rank == 0 and args.upload:

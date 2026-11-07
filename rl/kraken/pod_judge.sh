@@ -58,6 +58,7 @@ URLS=$(for i in $(seq 0 $((NS - 1))); do printf 'http://127.0.0.1:%d ' $((8100 +
 KW=(); [ -n "${CHAT_KWARGS:-}" ] && KW=(--chat-kwargs "$CHAT_KWARGS")
 LIM=(); [ -n "${LIMIT:-}" ] && LIM=(--limit "$LIMIT")
 CLAIMS=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_claims/${QUEUE_PREFIX:-$JOB_NAME}
+BYTASK=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_bytask
 hb() { date -u +%s | aws s3 cp - "$CLAIMS/_hb/$JOB_NAME" --only-show-errors 2>/dev/null || true; }
 hb
 ( while sleep 300; do hb; for f in "$V"/*.verdicts.jsonl; do [ -f "$f" ] || continue; t=$(basename "$f" .verdicts.jsonl); aws s3 cp "$f" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || true; done; done ) &
@@ -139,6 +140,9 @@ while :; do
   done
   aws s3 cp "$V/judge.log" "$OUT/logs/judge.log" --only-show-errors || true
   [ "$rc" = 0 ] || { echo "judge client failed (rc $rc)"; exit "$rc"; }
+  for t in $(printf '%s\n' "${names[@]}" | sort -u); do     # verdicts by task, findable without knowing worker names
+    aws s3 cp "$V/$t.verdicts.jsonl" "$BYTASK/$t/$JOB_NAME.jsonl" --only-show-errors
+  done
   for u in "${units[@]}"; do
     t=${u% *}; sh=${u#* }
     echo "$JOB_NAME $(date -u +%FT%TZ)" | aws s3 cp - "$CLAIMS/$t/$sh.done" --only-show-errors
