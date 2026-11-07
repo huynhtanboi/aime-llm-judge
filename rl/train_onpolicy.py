@@ -293,7 +293,13 @@ def main():
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     sync_dir = os.path.join(args.out, "_sync")
     rng_reward = random.Random(args.seed * 7 + 1)
+    for _ in range(args.start_step):            # keep the random-reward stream aligned with an uninterrupted run
+        rng_reward.random()
     idle_streak = 0
+    if (args.start_step and args.eval_every and args.start_step % args.eval_every == 0
+            and not os.path.isdir(os.path.join(args.out, "eval32", f"step{args.start_step}"))):
+        log(rank, f"resumed at step {args.start_step}: its evaluation is missing (preempted during eval), running it now")
+        evaluate(args.start_step)
     for step in range(args.start_step, args.steps):
         t_step = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)

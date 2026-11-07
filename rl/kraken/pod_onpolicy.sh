@@ -37,7 +37,7 @@ if [ -n "$last" ]; then
   aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
   RESUME=(--resume-from "$W/models/resume" --start-step "$last")
   aws s3 cp "$SRC/metrics.jsonl" - 2>/dev/null | awk -v n="$last" 'BEGIN{ok=1} { if (match($0, /"step": ([0-9]+)/, a) && a[1] > n) ok=0; if (ok) print }' > "$W/train/metrics.jsonl" || true
-  [ "$SRC" = "$OUT" ] || aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true
+  aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true   # so a missing eval is detected
   echo "resuming from step $last of $SRC"
 fi
 echo "inputs ready $(date -u +%FT%TZ)"; nvidia-smi -L || true
