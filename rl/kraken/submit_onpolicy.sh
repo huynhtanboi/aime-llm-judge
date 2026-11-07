@@ -3,12 +3,12 @@
 #   RULE: answer | random | finish (rl/train_onpolicy.py)
 #   e.g. rl/kraken/submit_onpolicy.sh louislzh-aime-op-answer-s0 Qwen3.5-9B answer 0
 #        rl/kraken/submit_onpolicy.sh louislzh-aime-op-smoke Qwen3.5-9B answer 0 "--steps 2 --group-size 8 --sample-problems 4 --problems-per-step 2 --max-tokens 2048 --eval-every 2 --eval-n 8 --eval-limit 4 --ckpt-every 2"
-# env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (50: preemptions resume from the last
+# env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (40, the platform maximum: preemptions resume from the last
 #      checkpoint), RESUME_JOB (continue from an earlier job's latest checkpoint), IMAGE. Only sonic/ermis queues.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 RULE=$3 SEED=${4:-0} TRAIN_ARGS=${5:-}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-50} RESUME_JOB=${RESUME_JOB:-}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-}
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
