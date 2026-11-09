@@ -17,5 +17,5 @@ resourceConfig:
   queue: ${QUEUE}
   replicaCount: 1
   gpuPerReplica: ${NGPU}
-restartConfig: {maxRestarts: 5, restartPolicy: All}   # verdicts are uploaded every 5 min and resumed after a restart
+restartConfig: {maxRestarts: ${MAX_RESTARTS}, restartPolicy: All}   # verdicts are uploaded every 5 min and resumed after a restart
 workloadTaxonomyConfig: {workloadType: inference, subtype: batch, role: inference, runType: dev}

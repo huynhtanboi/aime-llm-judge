@@ -29,13 +29,17 @@ wait
 # resume: latest checkpoint on S3 under this job, else under RESUME_JOB (a preempted-to-death predecessor)
 latest() { aws s3 ls "$1/" 2>/dev/null | awk '{print $2}' | grep -oE 'ckpt_step[0-9]+' | sed 's/ckpt_step//' | sort -n | tail -1 || true; }
 SRC=$OUT; last=$(latest "$OUT")
+RESUME=()
 if [ -z "$last" ] && [ -n "${RESUME_JOB:-}" ]; then
   SRC=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$RESUME_JOB; last=$(latest "$SRC")
+  # judged rules: the predecessor's saved chunks and judge task names are reused (its verdicts are keyed by task name)
+  aws s3 sync "$SRC/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
+  RESUME+=(--run-tag "$RESUME_JOB")
+  [ -z "$last" ] && last=0
 fi
-RESUME=()
-if [ -n "$last" ]; then
+if [ -n "$last" ] && [ "$last" != 0 ]; then
   aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
-  RESUME=(--resume-from "$W/models/resume" --start-step "$last")
+  RESUME+=(--resume-from "$W/models/resume" --start-step "$last")
   # keep the rows up to the resume step (portable: no gawk match(s, re, arr); on 11/7 that form silently produced an empty
   # file on the pod and the first 300 steps of answer-s0b's metrics were lost). The old train.log is kept as train.log.<step>.
   printf '%s\n' 'import json, sys' 'n = int(sys.argv[1])' 'for line in sys.stdin:' '    try:' \

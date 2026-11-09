@@ -296,6 +296,8 @@ def main():
     ap.add_argument("--judge-prefix", default=None, help="judge_in/<prefix>/ watched by the judge workers (judged rules)")
     ap.add_argument("--judge-shards", type=int, default=4, help="NSHARDS of the judge workers on that prefix")
     ap.add_argument("--judge-timeout", type=int, default=3 * 3600, help="seconds without judge progress before failing")
+    ap.add_argument("--run-tag", default=None, help="prefix of the judge task names (default: the upload job name); a job "
+                    "resumed under a new name passes its predecessor's name so saved chunks and verdicts are reused")
     args = ap.parse_args()
     if args.eval_task is None:
         root = os.path.dirname(HERE)
@@ -318,7 +320,7 @@ def main():
     if args.group_size % world:
         raise SystemExit("--group-size must be a multiple of the number of ranks")
     n_per_rank = args.group_size // world
-    run_tag = os.path.basename(args.upload.rstrip("/")) if args.upload else f"local{args.seed}"
+    run_tag = args.run_tag or (os.path.basename(args.upload.rstrip("/")) if args.upload else f"local{args.seed}")
 
     # ----- vLLM first (it checks free memory at startup), then the FSDP policy beside it -----
     from transformers import AutoTokenizer
