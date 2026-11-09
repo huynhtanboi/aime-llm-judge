@@ -419,6 +419,35 @@ def main():
             out.update(d)
         return out
 
+    def save_chunk(chunk, recs, rank):
+        """rank 0 writes the chunk's rollouts to <out>/chunks/c<chunk>.jsonl.gz (and S3) before the judge round."""
+        if rank == 0:
+            d = os.path.join(args.out, "chunks"); os.makedirs(d, exist_ok=True)
+            f = os.path.join(d, f"c{chunk}.jsonl.gz")
+            with gzip.open(f, "wt") as fh:
+                for rec in recs:
+                    fh.write(json.dumps(rec) + "\n")
+            if args.upload:
+                s3cp(f, f"{args.upload}/chunks/c{chunk}.jsonl.gz")
+        dist.barrier()
+
+    def load_chunk(chunk, rank):
+        """the saved rollouts of this chunk if they exist (local or S3), broadcast to every rank; else None."""
+        obj = [None]
+        if rank == 0:
+            f = os.path.join(args.out, "chunks", f"c{chunk}.jsonl.gz")
+            if not os.path.exists(f) and args.upload:
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                s3cp(f"{args.upload}/chunks/c{chunk}.jsonl.gz", f)
+            if os.path.exists(f):
+                try:
+                    with gzip.open(f, "rt") as fh:
+                        obj[0] = [json.loads(l) for l in fh if l.strip()]
+                except Exception as e:  # noqa: BLE001
+                    log(rank, f"chunk {chunk}: saved rollouts unreadable ({e}); resampling"); obj[0] = None
+        dist.broadcast_object_list(obj, src=0)
+        return obj[0]
+
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     sync_dir = os.path.join(args.out, "_sync")
     rng_reward = random.Random(args.seed * 7 + 1)
@@ -435,11 +464,18 @@ def main():
         t_chunk = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)
         t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step) if step > args.start_step else 0.0
-        # 2. sample the chunk
+        # 2. sample the chunk -- or, for judged rules, reload the chunk saved before a preemption so that the judge work
+        #    already done for it (task <run>_c<chunk>, claims and verdicts) is reused instead of redone
         t0 = time.time()
-        probs = schedule(chunk)
-        local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
-        recs = gather_samples(local, world)
+        recs = load_chunk(chunk, rank) if judged else None
+        if recs is None:
+            probs = schedule(chunk)
+            local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
+            recs = gather_samples(local, world)
+            if judged:
+                save_chunk(chunk, recs, rank)
+        else:
+            log(rank, f"chunk {chunk}: reloaded the {sum(len(r['samples']) for r in recs)} rollouts saved before the restart")
         t_gen = time.time() - t0
         n_roll = sum(len(rec["samples"]) for rec in recs)
         acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / n_roll
@@ -447,7 +483,7 @@ def main():
         # 3. judge (judged rules), rewards, advantages: identical on every rank (same records, same rng sequence)
         t0 = time.time(); jstats = {}
         if judged:
-            task = f"{run_tag}_c{chunk}_{int(time.time()) % 100000}"
+            task = f"{run_tag}_c{chunk}"          # deterministic: a restarted run finds its own judge task and verdicts
             verd = judge_chunk(recs, problem_text, args, task, rank)
             for rec in recs:
                 for s in rec["samples"]:
