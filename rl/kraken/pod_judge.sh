@@ -123,7 +123,8 @@ while :; do
   done
   if [ ${#units[@]} = 0 ]; then
     [ -n "${QUEUE_PREFIX:-}" ] || break
-    idle=$((idle + 1)); [ $idle -ge $IDLE_MIN ] && { echo "no new work for $IDLE_MIN min, exiting $(date -u +%FT%TZ)"; break; }
+    [ "$idle" = 0 ] && idle=$(date -u +%s)      # wall-clock idle timer (loop iterations can be slow because of the takeover delay)
+    [ $(( $(date -u +%s) - idle )) -ge $((IDLE_MIN * 60)) ] && { echo "no new work for $IDLE_MIN min, exiting $(date -u +%FT%TZ)"; break; }
     sleep 60; continue
   fi
   idle=0
