@@ -36,7 +36,14 @@ RESUME=()
 if [ -n "$last" ]; then
   aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
   RESUME=(--resume-from "$W/models/resume" --start-step "$last")
-  aws s3 cp "$SRC/metrics.jsonl" - 2>/dev/null | awk -v n="$last" 'BEGIN{ok=1} { if (match($0, /"step": ([0-9]+)/, a) && a[1] > n) ok=0; if (ok) print }' > "$W/train/metrics.jsonl" || true
+  # keep the rows up to the resume step (portable: no gawk match(s, re, arr); on 11/7 that form silently produced an empty
+  # file on the pod and the first 300 steps of answer-s0b's metrics were lost). The old train.log is kept as train.log.<step>.
+  printf '%s\n' 'import json, sys' 'n = int(sys.argv[1])' 'for line in sys.stdin:' '    try:' \
+    '        if json.loads(line).get("step", 0) > n: break' '    except ValueError:' '        continue' \
+    '    sys.stdout.write(line)' > "$W/keep_rows.py"
+  aws s3 cp "$SRC/metrics.jsonl" - 2>/dev/null | /tmp/vllm_env/bin/python "$W/keep_rows.py" "$last" > "$W/train/metrics.jsonl" || true
+  echo "kept $(wc -l < "$W/train/metrics.jsonl") metric rows up to step $last"
+  aws s3 cp "$SRC/train.log" "$OUT/train.log.$last" --only-show-errors 2>/dev/null || true
   aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true   # so a missing eval is detected
   echo "resuming from step $last of $SRC"
 fi

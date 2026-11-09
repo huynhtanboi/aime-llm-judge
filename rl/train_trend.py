@@ -26,7 +26,7 @@ def main():
     a = ap.parse_args()
     for job in a.jobs:
         rows = load(job)
-        tr = [r for r in rows if "batch_acc" in r]
+        tr = [r for r in rows if "batch_acc" in r and "tokens" in r and "entropy" in r]
         other = [r for r in rows if "batch_acc" not in r]
         if not tr:
             print(f"== {job}: no train rows")
