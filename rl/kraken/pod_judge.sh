@@ -82,6 +82,13 @@ alive() {   # alive <job>: its heartbeat is younger than $STALE seconds (stopped
   local t; t=$(aws s3 cp "$CLAIMS/_hb/$1" - 2>/dev/null || echo 0)
   [ $(( $(date -u +%s) - t )) -lt $STALE ]
 }
+n_alive() {   # workers of this queue with a fresh heartbeat (at least 1: ourselves)
+  local n=0 j t now; now=$(date -u +%s)
+  for j in $({ aws s3 ls "$CLAIMS/_hb/" 2>/dev/null || true; } | awk '{print $4}'); do
+    t=$(aws s3 cp "$CLAIMS/_hb/$j" - 2>/dev/null || echo 0); [ $((now - t)) -lt $STALE ] && n=$((n + 1))
+  done
+  echo $(( n > 0 ? n : 1 ))
+}
 claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh claim, own earlier claim, or a dead owner's)
   local m="$CLAIMS/$1/$2" owner
   owner=$(aws s3 cp "$m" - 2>/dev/null || true)
@@ -98,6 +105,21 @@ while :; do
   mapfile -t all_tasks < <(list_tasks)
   # files with local partial verdicts first (resume what this worker was doing before a restart / in-place switch)
   mapfile -t all_tasks < <({ for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] && echo "$t"; done; for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] || echo "$t"; done; })
+  # balance: this round take at most ceil(unfinished units / alive workers), so 8 workers split 24 units 3 each and
+  # 4 workers 6 each, instead of the first worker grabbing $TAKE (11/9 round 2: 155 / 451 / 610 / 554 requests)
+  take=$TAKE
+  if [ -n "${QUEUE_PREFIX:-}" ]; then
+    unfinished=0
+    for t in "${all_tasks[@]}"; do for sh in $(seq 0 $((NSHARDS - 1))); do
+      [ -n "${FINISHED[$t/$sh]:-}" ] && continue
+      if aws s3 ls "$CLAIMS/$t/$sh.done" >/dev/null 2>&1; then FINISHED[$t/$sh]=1; else unfinished=$((unfinished + 1)); fi
+    done; done
+    if [ $unfinished -gt 0 ]; then
+      alive=$(n_alive); cap=$(( (unfinished + alive - 1) / alive ))
+      [ $cap -lt $take ] && take=$cap; [ $take -lt 1 ] && take=1
+      echo "round: $unfinished unfinished units, $alive alive workers -> taking up to $take"
+    fi
+  fi
   for pass in own any; do
     if [ $pass = any ] && [ -n "${QUEUE_PREFIX:-}" ]; then
       # give the other alive workers (polling every 60 s) time to claim their own shards first; otherwise the first worker
@@ -109,10 +131,10 @@ while :; do
       done; done
     fi
     for t in "${all_tasks[@]}"; do
-      [ ${#units[@]} -ge $TAKE ] && break 2
+      [ ${#units[@]} -ge $take ] && break 2
       if [ $pass = own ]; then shards=("$SHARD"); else shards=($(seq 0 $((NSHARDS - 1)))); fi
       for sh in "${shards[@]}"; do
-        [ ${#units[@]} -ge $TAKE ] && break
+        [ ${#units[@]} -ge $take ] && break
         [ -n "${FINISHED[$t/$sh]:-}${TAKEN[$t/$sh]:-}" ] && continue
         if aws s3 ls "$CLAIMS/$t/$sh.done" >/dev/null 2>&1; then FINISHED[$t/$sh]=1; continue; fi
         if [ -z "${QUEUE_PREFIX:-}" ]; then units+=("$t $sh"); TAKEN[$t/$sh]=1; continue; fi    # TASKS mode: own shard, no claiming
