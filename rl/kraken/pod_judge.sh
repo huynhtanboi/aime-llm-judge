@@ -93,12 +93,13 @@ claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh cla
   local m="$CLAIMS/$1/$2" owner
   owner=$(aws s3 cp "$m" - 2>/dev/null || true)
   [ "$owner" = "$JOB_NAME" ] && return 0
-  if [ -n "$owner" ]; then alive "$owner" && return 1; echo "taking over $1/$2 from $owner (no heartbeat)"; fi
+  if [ -n "$owner" ]; then alive "$owner" && return 1; echo "taking over $1/$2 from $owner (no heartbeat)"; PREV_OWNERS[$1]="${PREV_OWNERS[$1]:-} $owner"; fi
   echo "$JOB_NAME" | aws s3 cp - "$m" --only-show-errors
   sleep $((RANDOM % 4 + 2))
   [ "$(aws s3 cp "$m" - 2>/dev/null)" = "$JOB_NAME" ]
 }
 declare -A FINISHED
+declare -A PREV_OWNERS      # task -> dead workers whose units we took over (their 5-min verdict uploads are reused)
 idle=0; n_done=0
 while :; do
   units=(); declare -A TAKEN=()      # "task shard"
@@ -158,6 +159,12 @@ while :; do
       aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null ||
         aws s3 cp "$S/aime/judge_seed/$t.verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true
     fi
+    for prev in ${PREV_OWNERS[$t]:-}; do         # verdicts the dead previous owner had uploaded before it was preempted
+      if aws s3 cp "${OUT%/*}/$prev/$t/verdicts.jsonl" - 2>/dev/null >> "$V/$t.verdicts.jsonl"; then
+        echo "reused $(aws s3 cp "${OUT%/*}/$prev/$t/verdicts.jsonl" - 2>/dev/null | wc -l) verdicts of $prev for $t"
+      fi
+    done
+    unset "PREV_OWNERS[$t]"
     files+=("$V/$t.jsonl.gz"); shs+=("$sh"); names+=("$t")
   done
   echo "judging units: ${units[*]} $(date -u +%FT%TZ)"
