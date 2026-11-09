@@ -21,7 +21,7 @@ aws s3 cp "s3://agi-dataprep-us-east-1/louislzh/code/aime-$CODE_ID.tar.gz" - | t
 [ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
 cd "$C"
 S=s3://agi-dataprep-us-east-1/louislzh
-IN=$S/aime/judge_in${QUEUE_PREFIX:+/$QUEUE_PREFIX}
+IN=${JUDGE_IN:-$S/aime/judge_in}${QUEUE_PREFIX:+/$QUEUE_PREFIX}   # JUDGE_IN: alternative root, e.g. the egress bucket for tasks written by training pods
 OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_out/$JOB_NAME
 NG=${NGPU:-8}; NS=$((NG / TP)); SHARD=${SHARD:-0}; NSHARDS=${NSHARDS:-1}; IDLE_MIN=${IDLE_MIN:-20}
 DP=${DP:-}   # set DP=8 (with TP=1) for data-parallel attention + expert parallelism: one server over all GPUs

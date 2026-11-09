@@ -19,7 +19,7 @@ Reward rules
   clean    judge: correct & error-free reasoning 1, wrong 0, correct & flawed EXCLUDED
   flawed   judge: correct & flawed 1, wrong 0, correct & clean EXCLUDED
   clean_pen  correct & clean 1, correct & flawed 0, wrong 0
-Judged rules send the correct rollouts of mixed groups as a task file to s3://.../aime/judge_in/<judge-prefix>/ and
+Judged rules send the correct rollouts of mixed groups as a task file to <egress>/aime/judge_in/<judge-prefix>/ and
 wait until persistent judge workers (rl/kraken/submit_judge.sh ... QUEUE_PREFIX=<judge-prefix>) have finished all
 shards (markers under judge_claims/<prefix>/<task>/<shard>.done; verdicts under judge_bytask/<task>/).
 
@@ -55,8 +55,10 @@ from train_grpo import assign_to_ranks, build_policy, checkpoint_name, log, writ
 
 RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen")
 JUDGED = ("clean", "flawed", "clean_pen")
-S3_IN = "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in"
 S3_EG = "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime"
+# pods cannot write to agi-dataprep (AccessDenied, smoke5 11/9), so training-time judge tasks go to the egress bucket; the q4
+# judge workers are started with JUDGE_IN=.../aime/judge_in so they list this location (rl/kraken/pod_judge.sh)
+S3_IN = f"{S3_EG}/judge_in"
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +196,8 @@ def write_shards(records, out_dir, task, world, extra_keys=()):
 
 def s3cp(src, dst, recursive=False):
     cmd = ["aws", "s3", "cp", src, dst, "--only-show-errors"] + (["--recursive"] if recursive else [])
-    subprocess.run(cmd, check=False)
+    r = subprocess.run(cmd, check=False)
+    return r.returncode == 0
 
 
 def s3ls(prefix):
@@ -224,7 +227,8 @@ def judge_chunk(recs, problem_text, args, task, rank, poll=30):
         with gzip.open(local, "wt") as f:
             for t in tasks:
                 f.write(json.dumps(t, ensure_ascii=False) + "\n")
-        s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz")
+        if not s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz"):
+            raise RuntimeError(f"could not upload the judge task to {S3_IN}/{args.judge_prefix}/")
         claims = f"{S3_EG}/judge_claims/{args.judge_prefix}/{task}"
         t0 = time.time(); last_done = -1; t_progress = t0
         while True:

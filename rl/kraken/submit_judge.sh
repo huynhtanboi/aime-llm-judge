@@ -5,7 +5,8 @@
 #   s3://.../aime/judge_in/q1/ as it appears, exits after IDLE_MIN (20) minutes without new files.
 #   MODELSHORT: kimi26 | dsv4 | dsv41 | glm53 | minimax27 | minimax3 | qwen35a3   (model dir, TP and vLLM flags below,
 #               as used by the LBR multi-model runs); TASKS = file name under s3://.../louislzh/aime/judge_in/ (no suffix)
-# env: SHARD (0), NSHARDS (1), TAKE (2: work units a queue worker judges per round), THINK (1 = reasoning on [default], 0 = off), TEMP (1.0), MAXTOK (32768), MAXLEN (49152),
+# env: SHARD (0), NSHARDS (1), TAKE (2: work units a queue worker judges per round), JUDGE_IN (task root; training pods write
+#      to s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_in), THINK (1 = reasoning on [default], 0 = off), TEMP (1.0), MAXTOK (32768), MAXLEN (49152),
 #      CONC (64), QUEUE, PRIORITY (NORMAL), IMAGE
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +28,7 @@ esac
 export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || echo "$OFF")
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
 export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} IMAGE=${IMAGE:-$R:louislzh-lbr-v1}
-export QUEUE_PREFIX=${QUEUE_PREFIX:-} IDLE_MIN=${IDLE_MIN:-20} TAKE=${TAKE:-2} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
+export QUEUE_PREFIX=${QUEUE_PREFIX:-} JUDGE_IN=${JUDGE_IN:-} IDLE_MIN=${IDLE_MIN:-20} TAKE=${TAKE:-2} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
 [ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
@@ -35,7 +36,7 @@ case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are al
 for t in $TASKS; do aws s3 ls "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/$t.jsonl.gz" >/dev/null || { echo "no task file $t" >&2; exit 1; }; done
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${QUEUE_PREFIX} ${IDLE_MIN} ${TAKE} ${DP} ${GPU_UTIL}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${QUEUE_PREFIX} ${JUDGE_IN} ${IDLE_MIN} ${TAKE} ${DP} ${GPU_UTIL}' \
   < rl/kraken/judge_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
 echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP${DP:+ DP=$DP}, ${QUEUE_PREFIX:+queue judge_in/$QUEUE_PREFIX idle-exit ${IDLE_MIN}min }tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"
