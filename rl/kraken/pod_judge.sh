@@ -99,6 +99,15 @@ while :; do
   # files with local partial verdicts first (resume what this worker was doing before a restart / in-place switch)
   mapfile -t all_tasks < <({ for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] && echo "$t"; done; for t in "${all_tasks[@]}"; do [ -f "$V/$t.verdicts.jsonl" ] || echo "$t"; done; })
   for pass in own any; do
+    if [ $pass = any ] && [ -n "${QUEUE_PREFIX:-}" ]; then
+      # give the other alive workers (polling every 60 s) time to claim their own shards first; otherwise the first worker
+      # that sees a new task grabs up to $TAKE of its shards and the others sit idle (11/9: 4 workers took 660 each)
+      delayed=0
+      for t in "${all_tasks[@]}"; do for sh in $(seq 0 $((NSHARDS - 1))); do
+        [ -n "${FINISHED[$t/$sh]:-}${TAKEN[$t/$sh]:-}" ] && continue
+        [ $delayed = 0 ] && { sleep "${ANY_DELAY:-150}"; delayed=1; }; break 2
+      done; done
+    fi
     for t in "${all_tasks[@]}"; do
       [ ${#units[@]} -ge $TAKE ] && break 2
       if [ $pass = own ]; then shards=("$SHARD"); else shards=($(seq 0 $((NSHARDS - 1)))); fi
