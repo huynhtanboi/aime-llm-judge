@@ -17,4 +17,7 @@ aws s3 ls "$key" >/dev/null 2>&1 || aws s3 cp "$tmp/code.tar.gz" "$key" --only-s
 got=$(aws s3 cp "$key" - | tar -xzO CODE_ID | head -1)
 [ "$got" = "$id" ] || { echo "package $key holds $got" >&2; exit 1; }
 echo "code package $key (verified)" >&2
+# ap-south-1 pods (B200 queue) cannot read the us-east-1 bucket: mirror the package there too
+key2=s3://agi-dataprep-ap-south-1/louislzh/code/aime-$id.tar.gz
+aws s3 ls "$key2" >/dev/null 2>&1 || aws s3 cp "$tmp/code.tar.gz" "$key2" --only-show-errors || echo "warning: ap-south-1 mirror of the code package failed" >&2
 echo "$id"
