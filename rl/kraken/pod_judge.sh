@@ -91,7 +91,7 @@ n_alive() {   # workers of this queue with a fresh heartbeat (at least 1: oursel
 }
 claim() {   # claim <task> <shard>: true if this worker owns the unit (fresh claim, own earlier claim, or a dead owner's)
   local m="$CLAIMS/$1/$2" owner
-  owner=$(aws s3 cp "$m" - 2>/dev/null || true)
+  owner=$(aws s3 cp "$m" - 2>/dev/null || true); [ "$owner" = free ] && owner=""
   [ "$owner" = "$JOB_NAME" ] && return 0
   if [ -n "$owner" ]; then alive "$owner" && return 1; echo "taking over $1/$2 from $owner (no heartbeat)"; PREV_OWNERS[$1]="${PREV_OWNERS[$1]:-} $owner"; fi
   echo "$JOB_NAME" | aws s3 cp - "$m" --only-show-errors
@@ -144,6 +144,17 @@ while :; do
     done
     [ -n "${QUEUE_PREFIX:-}" ] || break     # TASKS mode: own shard only
   done
+  # release the units this worker still owns from before a restart but did not take this round (the per-round cap), so
+  # that idle alive workers can claim them; an owned-but-idle unit otherwise blocks everyone (11/10: jq8b-5 held 7 units
+  # and judged them 2 per round while 5 workers waited)
+  if [ -n "${QUEUE_PREFIX:-}" ]; then
+    for t in "${all_tasks[@]}"; do for sh in $(seq 0 $((NSHARDS - 1))); do
+      [ -n "${FINISHED[$t/$sh]:-}${TAKEN[$t/$sh]:-}" ] && continue
+      if [ "$(aws s3 cp "$CLAIMS/$t/$sh" - 2>/dev/null)" = "$JOB_NAME" ]; then
+        echo free | aws s3 cp - "$CLAIMS/$t/$sh" --only-show-errors && echo "released $t/$sh"
+      fi
+    done; done
+  fi
   if [ ${#units[@]} = 0 ]; then
     [ -n "${QUEUE_PREFIX:-}" ] || break
     [ "$idle" = 0 ] && idle=$(date -u +%s)      # wall-clock idle timer (loop iterations can be slow because of the takeover delay)
