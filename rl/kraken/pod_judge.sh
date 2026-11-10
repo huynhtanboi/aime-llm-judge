@@ -17,11 +17,11 @@ export USER=${USER:-louislzh} HOME=${HOME:-/tmp/home}; mkdir -p "$HOME"
 aws configure set default.s3.max_concurrent_requests 64
 aws configure set default.s3.max_queue_size 10000
 W=/tmp/aime; C=$W/code; V=$W/judge; mkdir -p "$C" "$V"
-aws s3 cp "s3://agi-dataprep-us-east-1/louislzh/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
-[ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
-cd "$C"
 S=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh}   # models + wheels; an ap-south-1 mirror (agi-dataprep-ap-south-1) for the B200 queue
 S_US=s3://agi-dataprep-us-east-1/louislzh
+aws s3 cp "$S/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
+[ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
+cd "$C"
 IN=${JUDGE_IN:-$S_US/aime/judge_in}${QUEUE_PREFIX:+/$QUEUE_PREFIX}   # JUDGE_IN: alternative root, e.g. the egress bucket for tasks written by training pods
 OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_out/$JOB_NAME
 NG=${NGPU:-8}; NS=$((NG / TP)); SHARD=${SHARD:-0}; NSHARDS=${NSHARDS:-1}; IDLE_MIN=${IDLE_MIN:-20}
