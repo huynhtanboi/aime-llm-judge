@@ -2,8 +2,8 @@
 # One-screen status of the on-policy judged runs (devdsk; needs kraken + dataprep credentials).
 #   rl/kraken/status.sh [judge-prefix (q6)] [eval-judge-prefix (q5)]
 Q=${1:-q6}; QE=${2:-q5}
-export KUBECTL_CONTEXT=kraken-537124963878-ScientistRole-Obsidian-Leviathan-prod-11-us-east-1   # the user may switch current-context to ap-south-1
-kubectl() { command kubectl --context "$KUBECTL_CONTEXT" "$@"; }
+# pods may run in either cluster (us-east-1 p5en queues, ap-south-1 B200 queue): query both contexts
+kubectl() { for c in us-east-1 ap-south-1; do command kubectl --context "kraken-537124963878-ScientistRole-Obsidian-Leviathan-prod-11-$c" "$@" 2>/dev/null; done; }
 EG=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime
 export AWS_PROFILE=dataprep
 date -u
