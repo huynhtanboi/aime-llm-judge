@@ -11,7 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 RULE=$3 SEED=${4:-0} TRAIN_ARGS=${5:-}
 export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-}
-export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
+case "$QUEUE" in *ap-south-1*) REG=ap-south-1;; *) REG=us-east-1;; esac   # the image must live in the node pool's region (same tag in both)
+export IMAGE=${IMAGE:-390403869367.dkr.ecr.$REG.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
 case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac

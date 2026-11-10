@@ -11,7 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 SHORT=$2 TASKS=$3 LIMIT=${4:-}
-R=390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod
+case "${QUEUE:-}" in *ap-south-1*) REG=ap-south-1;; *) REG=us-east-1;; esac   # the image must live in the node pool's region (same tag in both)
+R=390403869367.dkr.ecr.$REG.amazonaws.com/agi-dataprep-multi-image-prod
 THINK=${THINK:-1}
 case $SHORT in
   kimi26)    MODEL=Kimi-K2.6;           TP=8; X="--trust-remote-code --language-model-only"; ON='{"thinking": true}'; OFF='{"thinking": false}';;
