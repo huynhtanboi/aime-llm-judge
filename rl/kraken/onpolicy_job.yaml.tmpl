@@ -10,7 +10,7 @@ containers:
       - |-
         set -euo pipefail
         aws s3 cp s3://agi-dataprep-us-east-1/louislzh/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_onpolicy.sh > /tmp/pod_onpolicy.sh
-        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" RULE="${RULE}" SEED="${SEED}" TRAIN_ARGS="${TRAIN_ARGS}" NGPU=${NGPU} RESUME_JOB="${RESUME_JOB}" bash /tmp/pod_onpolicy.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" RULE="${RULE}" SEED="${SEED}" TRAIN_ARGS="${TRAIN_ARGS}" NGPU=${NGPU} RESUME_JOB="${RESUME_JOB}" S3_MODELS="${S3_MODELS}" bash /tmp/pod_onpolicy.sh
     environmentVariables:
       - {name: REQUESTER, value: louislzh}
 resourceConfig:

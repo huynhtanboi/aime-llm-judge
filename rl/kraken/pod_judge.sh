@@ -20,8 +20,9 @@ W=/tmp/aime; C=$W/code; V=$W/judge; mkdir -p "$C" "$V"
 aws s3 cp "s3://agi-dataprep-us-east-1/louislzh/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
 [ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
 cd "$C"
-S=s3://agi-dataprep-us-east-1/louislzh
-IN=${JUDGE_IN:-$S/aime/judge_in}${QUEUE_PREFIX:+/$QUEUE_PREFIX}   # JUDGE_IN: alternative root, e.g. the egress bucket for tasks written by training pods
+S=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh}   # models + wheels; an ap-south-1 mirror (agi-dataprep-ap-south-1) for the B200 queue
+S_US=s3://agi-dataprep-us-east-1/louislzh
+IN=${JUDGE_IN:-$S_US/aime/judge_in}${QUEUE_PREFIX:+/$QUEUE_PREFIX}   # JUDGE_IN: alternative root, e.g. the egress bucket for tasks written by training pods
 OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_out/$JOB_NAME
 NG=${NGPU:-8}; NS=$((NG / TP)); SHARD=${SHARD:-0}; NSHARDS=${NSHARDS:-1}; IDLE_MIN=${IDLE_MIN:-20}
 DP=${DP:-}   # set DP=8 (with TP=1) for data-parallel attention + expert parallelism: one server over all GPUs
@@ -168,7 +169,7 @@ while :; do
     [ -f "$V/$t.jsonl.gz" ] || aws s3 cp "$IN/$t.jsonl.gz" "$V/$t.jsonl.gz" --only-show-errors
     if [ ! -f "$V/$t.verdicts.jsonl" ]; then      # resume: own earlier upload, else a seed (verdicts of stopped workers, devdsk can write there)
       aws s3 cp "$OUT/$t/verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null ||
-        aws s3 cp "$S/aime/judge_seed/$t.verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true
+        aws s3 cp "$S_US/aime/judge_seed/$t.verdicts.jsonl" "$V/$t.verdicts.jsonl" --only-show-errors 2>/dev/null || true
     fi
     for prev in ${PREV_OWNERS[$t]:-}; do         # verdicts the dead previous owner had uploaded before it was preempted
       if aws s3 cp "${OUT%/*}/$prev/$t/verdicts.jsonl" - 2>/dev/null >> "$V/$t.verdicts.jsonl"; then

@@ -34,9 +34,10 @@ export QUEUE_PREFIX=${QUEUE_PREFIX:-} JUDGE_IN=${JUDGE_IN:-} IDLE_MIN=${IDLE_MIN
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
 case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
 for t in $TASKS; do aws s3 ls "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/$t.jsonl.gz" >/dev/null || { echo "no task file $t" >&2; exit 1; }; done
+case "$QUEUE" in *ap-south-1*) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-ap-south-1/louislzh};; *) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh};; esac
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${MAX_RESTARTS} ${QUEUE_PREFIX} ${JUDGE_IN} ${IDLE_MIN} ${TAKE} ${DP} ${GPU_UTIL}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${TP} ${TASKS} ${VLLM_EXTRA} ${CHAT_KWARGS} ${MAXTOK} ${MAXLEN} ${TEMP} ${CONC} ${LIMIT} ${SHARD} ${NSHARDS} ${NGPU} ${QUEUE} ${PRIORITY} ${IMAGE} ${MAX_RESTARTS} ${QUEUE_PREFIX} ${JUDGE_IN} ${IDLE_MIN} ${TAKE} ${DP} ${GPU_UTIL} ${S3_MODELS}' \
   < rl/kraken/judge_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
 echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL TP=$TP${DP:+ DP=$DP}, ${QUEUE_PREFIX:+queue judge_in/$QUEUE_PREFIX idle-exit ${IDLE_MIN}min }tasks [$TASKS] shard $SHARD/$NSHARDS${LIMIT:+ limit $LIMIT}, chat_kwargs $CHAT_KWARGS, max_tokens $MAXTOK)"

@@ -16,9 +16,10 @@ export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
 case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
 case "$RULE" in answer|random|finish|clean|flawed|clean_pen) ;; *) echo "unknown rule $RULE" >&2; exit 1;; esac
+case "$QUEUE" in *ap-south-1*) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-ap-south-1/louislzh};; *) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh};; esac
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${RULE} ${SEED} ${TRAIN_ARGS} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE} ${RESUME_JOB}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${RULE} ${SEED} ${TRAIN_ARGS} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE} ${RESUME_JOB} ${S3_MODELS}' \
   < rl/kraken/onpolicy_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
 echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL, rule $RULE, seed $SEED${RESUME_JOB:+, resume from $RESUME_JOB}, args: ${TRAIN_ARGS:-defaults})"

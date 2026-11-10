@@ -12,7 +12,8 @@ W=/tmp/aime; C=$W/code; rm -rf "$W/train"; mkdir -p "$C" "$W/train"
 aws s3 cp "s3://agi-dataprep-us-east-1/louislzh/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
 [ "$(head -1 "$C/CODE_ID")" = "$CODE_ID" ] || { echo "code id mismatch" >&2; exit 1; }
 cd "$C"
-S=s3://agi-dataprep-us-east-1/louislzh
+S=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh}   # models + wheels; an ap-south-1 mirror (agi-dataprep-ap-south-1) for the B200 queue
+S_US=s3://agi-dataprep-us-east-1/louislzh
 OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$JOB_NAME
 NG=${NGPU:-8}
 if aws s3 ls "$OUT/TRAIN_DONE" >/dev/null 2>&1; then echo "$JOB_NAME already finished"; exit 0; fi
