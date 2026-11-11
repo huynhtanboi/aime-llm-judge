@@ -452,8 +452,8 @@ def main():
             with gzip.open(f, "wt") as fh:
                 for rec in recs:
                     fh.write(json.dumps(rec) + "\n")
-            if args.upload:
-                s3cp(f, f"{args.upload}/chunks/c{chunk}.jsonl.gz")
+            if args.upload and not s3cp(f, f"{args.upload}/chunks/c{chunk}.jsonl.gz"):
+                raise RuntimeError(f"could not upload chunk {chunk} to {args.upload}/chunks/")
         dist.barrier()
 
     def load_chunk(chunk, rank):
