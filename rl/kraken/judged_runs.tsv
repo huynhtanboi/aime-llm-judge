@@ -1,4 +1,4 @@
 # run rule last_job seq   (rl/kraken/judged_tick.sh rewrites this file; RUN_TAG of all three is the original -s0c job; r1 jobs are BOGUS: restarted from step 0 with mismatched verdicts, never resume from them)
-clean clean louislzh-aime-op-j-clean-r2 2
-flawed flawed louislzh-aime-op-j-flawed-r2 2
-cpen clean_pen louislzh-aime-op-j-cpen-r2 2
+clean clean louislzh-aime-op-j-clean-r4 4
+flawed flawed louislzh-aime-op-j-flawed-r4 4
+cpen clean_pen louislzh-aime-op-j-cpen-r4 4

@@ -11,7 +11,7 @@ STATE=${1:-rl/kraken/judged_runs.tsv}
 export AWS_PROFILE=dataprep
 EG=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime
 Q=${QUEUE:-o2-ermis-p6-b200.48xlarge-ap-south-1-nt-tas}
-COMMON=${TRAIN_ARGS:-"--chunk-problems 96 --steps-per-chunk 12 --group-size 16 --steps 144 --eval-every 48 --ckpt-every 12 --snapshot-every 24 --judge-prefix q8 --judge-shards 8 --judge-timeout 14400 --judge-wait-exit 300"}
+COMMON=${TRAIN_ARGS:-"--chunk-problems 96 --steps-per-chunk 12 --group-size 16 --steps 144 --eval-every 48 --ckpt-every 12 --snapshot-every 24 --judge-prefix q8 --judge-shards 8 --judge-timeout 14400"}
 jobs=$(kraken jobs list -p obsidian -r louislzh -n 300 2>/dev/null | awk 'NR>1{print $1, $2}')
 tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
 while read -r run rule last seq; do
