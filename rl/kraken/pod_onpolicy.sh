@@ -62,6 +62,44 @@ if [ -n "${RESUME_JOB:-}" ]; then
   [ -z "$last" ] && last=0
 fi
 echo "${RUN_TAG:-$JOB_NAME}" | aws s3 cp - "$OUT/RUN_TAG" --only-show-errors
+# ---- run lock: the same run may be queued in several queues (user 11/11: "提交多个 queue 都行"). The first job to get a node
+# trains and heartbeats; later ones stand by on their node and take over when the holder's heartbeat goes stale (preempted).
+REG=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/runs/${RUN_TAG:-$JOB_NAME}
+STALE=${LOCK_STALE:-300}
+echo "$(date -u +%FT%TZ)" | aws s3 cp - "$REG/jobs/$JOB_NAME" --only-show-errors
+standby_since=$(date -u +%s)
+while :; do
+  if aws s3 ls "$REG/DONE" >/dev/null 2>&1; then echo "run ${RUN_TAG:-$JOB_NAME} already finished"; exit 0; fi
+  holder=$(aws s3 cp "$REG/lock" - 2>/dev/null || true)
+  if [ -n "$holder" ] && [ "$holder" != "$JOB_NAME" ]; then
+    hb=$(aws s3 cp "$REG/hb/$holder" - 2>/dev/null || echo 0); age=$(( $(date -u +%s) - hb ))
+    if [ "$age" -lt "$STALE" ]; then
+      [ $(( ($(date -u +%s) - standby_since) % 600 )) -lt 60 ] && echo "standby: $holder holds the run (heartbeat ${age}s ago) $(date -u +%FT%TZ)"
+      sleep 60; continue
+    fi
+    echo "lock holder $holder has no heartbeat for ${age}s: taking over $(date -u +%FT%TZ)"
+  fi
+  echo "$JOB_NAME" | aws s3 cp - "$REG/lock" --only-show-errors
+  sleep $((RANDOM % 10 + 5))
+  [ "$(aws s3 cp "$REG/lock" - 2>/dev/null)" = "$JOB_NAME" ] && break
+done
+echo "holding the run lock $(date -u +%FT%TZ)"
+( while :; do date -u +%s | aws s3 cp - "$REG/hb/$JOB_NAME" --only-show-errors 2>/dev/null || true; sleep 60; done ) &
+HBPID=$!
+trap 'kill $HBPID 2>/dev/null || true' EXIT
+# the newest checkpoint may belong to another job of this run (a predecessor in another queue): registry beats the chain
+LJ=$(aws s3 cp "$REG/latest.json" - 2>/dev/null || true)
+if [ -n "$LJ" ]; then
+  lj_job=$(echo "$LJ" | python3 -c 'import sys,json; print(json.load(sys.stdin)["job"])')
+  lj_step=$(echo "$LJ" | python3 -c 'import sys,json; print(json.load(sys.stdin)["step"])')
+  if [ "$lj_step" -gt "${last:-0}" ]; then
+    echo "registry: $lj_job holds ckpt_step$lj_step (chain had ${last:-none})"
+    SRC=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$lj_job; last=$lj_step
+  fi
+fi
+for j in $({ aws s3 ls "$REG/jobs/" 2>/dev/null || true; } | awk '{print $4}'); do   # every job of the run saved chunks
+  aws s3 sync "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$j/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
+done
 if [ -n "$last" ] && [ "$last" != 0 ]; then
   aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
   RESUME+=(--resume-from "$W/models/resume" --start-step "$last")
@@ -87,7 +125,8 @@ rc=${PIPESTATUS[0]}
 set -e
 aws s3 cp "$W/train/train.log" "$OUT/train.log" --only-show-errors || true
 [ -f "$W/train/metrics.jsonl" ] && aws s3 cp "$W/train/metrics.jsonl" "$OUT/metrics.jsonl" --only-show-errors
-[ "$rc" = 0 ] || { echo "training failed (rc $rc)"; exit "$rc"; }
+if [ "$rc" != 0 ]; then echo "training failed (rc $rc)"; kill $HBPID 2>/dev/null || true; aws s3 rm "$REG/hb/$JOB_NAME" --only-show-errors 2>/dev/null || true; exit "$rc"; fi
+aws s3 ls "$OUT/TRAIN_DONE" >/dev/null 2>&1 && echo "$(date -u +%FT%TZ)" | aws s3 cp - "$REG/DONE" --only-show-errors
 printf '{"code_id": "%s", "code_git": "%s", "model": "%s", "rule": "%s", "seed": %s, "train_args": "%s", "finished": "%s"}\n' \
   "$CODE_ID" "$(sed -n 2p CODE_ID)" "$MODEL" "$RULE" "${SEED:-0}" "${TRAIN_ARGS:-}" "$(date -u +%FT%TZ)" |
   aws s3 cp - "$OUT/DONE.json" --only-show-errors

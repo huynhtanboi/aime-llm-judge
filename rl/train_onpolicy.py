@@ -412,6 +412,10 @@ def main():
             json.dump({"step": step, "rule": args.rule, "args": vars(args)}, open(os.path.join(d, "TRAIN_INFO.json"), "w"), indent=1)
             if args.upload:
                 s3cp(d, f"{args.upload}/ckpt_step{step}", recursive=True)
+                # run registry (shared by every job of this run, in any queue): which job holds the newest checkpoint
+                info = json.dumps({"job": os.path.basename(args.upload.rstrip("/")), "step": step,
+                                   "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+                subprocess.run(["bash", "-c", f"echo '{info}' | aws s3 cp - {S3_EG}/runs/{run_tag}/latest.json --only-show-errors"], check=False)
             log(rank, f"saved checkpoint step {step}")
         del sd
         dist.barrier()
@@ -635,6 +639,7 @@ def main():
     if rank == 0 and args.upload:
         s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
         subprocess.run(["bash", "-c", f"date -u +%FT%TZ | aws s3 cp - {args.upload}/TRAIN_DONE --only-show-errors"], check=False)
+        subprocess.run(["bash", "-c", f"date -u +%FT%TZ | aws s3 cp - {S3_EG}/runs/{run_tag}/DONE --only-show-errors"], check=False)
     dist.barrier()
     dist.destroy_process_group()
 
