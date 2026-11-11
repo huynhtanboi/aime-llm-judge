@@ -237,22 +237,34 @@ def judge_chunk(recs, problem_text, args, task, rank, poll=30):
                 last_done, t_progress = done, time.time()
             if done >= args.judge_shards:
                 break
+            if args.judge_wait_exit and time.time() - t0 > args.judge_wait_exit:
+                # the judge will take an hour or more: give the node back instead of spinning 8 GPUs (rl/kraken/judged_tick.sh
+                # resubmits the run, which reloads this chunk and finds the finished verdicts)
+                marker = {"task": task, "done": done, "shards": args.judge_shards, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                with open(os.path.join(args.out, "WAITING_JUDGE"), "w") as f:
+                    json.dump(marker, f)
+                if args.upload:
+                    s3cp(os.path.join(args.out, "WAITING_JUDGE"), f"{args.upload}/WAITING_JUDGE")
+                log(rank, f"judge has {done}/{args.judge_shards} shards of {task} after {(time.time() - t0) / 60:.0f} min: exiting to free the node")
+                verdicts = "WAIT"
+                break
             if time.time() - t_progress > args.judge_timeout:
                 raise RuntimeError(f"judge made no progress on {task} for {args.judge_timeout}s ({done}/{args.judge_shards} shards)")
             time.sleep(poll)
         rows = []
-        for name in s3ls(f"{S3_EG}/judge_bytask/{task}"):
+        for name in ([] if verdicts == "WAIT" else s3ls(f"{S3_EG}/judge_bytask/{task}")):
             s3cp(f"{S3_EG}/judge_bytask/{task}/{name}", f"/tmp/{task}.{name}")
             rows += [json.loads(l) for l in open(f"/tmp/{task}.{name}") if l.strip()]
-        for r in rows:
-            k = (r["id"], r["sample_idx"])
-            if r.get("judge_error"):
-                verdicts.setdefault(k, None)
-            else:
-                verdicts[k] = bool(r["process_ok"])
-        n_err = sum(1 for v in verdicts.values() if v is None)
-        log(rank, f"judge: {len(tasks)} sent, {len(verdicts)} verdicts ({n_err} failed) in {(time.time() - t0) / 60:.1f} min")
-        verdicts = {f"{k[0]}|{k[1]}": v for k, v in verdicts.items()}
+        if verdicts != "WAIT":
+            for r in rows:
+                k = (r["id"], r["sample_idx"])
+                if r.get("judge_error"):
+                    verdicts.setdefault(k, None)
+                else:
+                    verdicts[k] = bool(r["process_ok"])
+            n_err = sum(1 for v in verdicts.values() if v is None)
+            log(rank, f"judge: {len(tasks)} sent, {len(verdicts)} verdicts ({n_err} failed) in {(time.time() - t0) / 60:.1f} min")
+            verdicts = {f"{k[0]}|{k[1]}": v for k, v in verdicts.items()}
     obj = [verdicts]
     dist.broadcast_object_list(obj, src=0)
     return obj[0]
@@ -296,6 +308,8 @@ def main():
     ap.add_argument("--judge-prefix", default=None, help="judge_in/<prefix>/ watched by the judge workers (judged rules)")
     ap.add_argument("--judge-shards", type=int, default=4, help="NSHARDS of the judge workers on that prefix")
     ap.add_argument("--judge-timeout", type=int, default=3 * 3600, help="seconds without judge progress before failing")
+    ap.add_argument("--judge-wait-exit", type=int, default=0, help="judged rules: if the judge is not done this many seconds "
+                    "after the task was posted, write WAITING_JUDGE and exit 0 (the node is freed; rl/kraken/judged_tick.sh resumes)")
     ap.add_argument("--run-tag", default=None, help="prefix of the judge task names (default: the upload job name); a job "
                     "resumed under a new name passes its predecessor's name so saved chunks and verdicts are reused")
     args = ap.parse_args()
@@ -487,6 +501,14 @@ def main():
         if judged:
             task = f"{run_tag}_c{chunk}"          # deterministic: a restarted run finds its own judge task and verdicts
             verd = judge_chunk(recs, problem_text, args, task, rank)
+            if verd == "WAIT":
+                if step > args.start_step and not os.path.isdir(os.path.join(args.out, f"ckpt_step{step}")):
+                    save_ckpt(step)       # normally present (ckpt_every == steps_per_chunk); the resume point of the next job
+                if rank == 0 and args.upload:
+                    s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
+                dist.barrier()
+                dist.destroy_process_group()
+                sys.exit(0)
             for rec in recs:
                 for s in rec["samples"]:
                     if s["answer_ok"]:

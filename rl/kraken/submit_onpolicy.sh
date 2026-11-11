@@ -6,11 +6,12 @@
 #   e.g. rl/kraken/submit_onpolicy.sh louislzh-aime-op-answer-s0 Qwen3.5-9B answer 0
 #        rl/kraken/submit_onpolicy.sh louislzh-aime-op-smoke Qwen3.5-9B answer 0 "--steps 2 --group-size 8 --sample-problems 4 --problems-per-step 2 --max-tokens 2048 --eval-every 2 --eval-n 8 --eval-limit 4 --ckpt-every 2"
 # env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (40, the platform maximum: preemptions resume from the last
-#      checkpoint), RESUME_JOB (continue from an earlier job's latest checkpoint), IMAGE. Only sonic/ermis queues.
+#      checkpoint), RESUME_JOB (continue from an earlier job's latest checkpoint), RUN_TAG (judge task prefix to inherit; default:
+#      the predecessor's), IMAGE. Only sonic/ermis queues.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 RULE=$3 SEED=${4:-0} TRAIN_ARGS=${5:-}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-} RUN_TAG=${RUN_TAG:-}
 case "$QUEUE" in *ap-south-1*) REG=ap-south-1;; *) REG=us-east-1;; esac   # the image must live in the node pool's region (same tag in both)
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.$REG.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
@@ -20,7 +21,7 @@ case "$RULE" in answer|random|finish|clean|flawed|clean_pen) ;; *) echo "unknown
 case "$QUEUE" in *ap-south-1*) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-ap-south-1/louislzh};; *) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh};; esac
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID
-envsubst '${NAME} ${CODE_ID} ${MODEL} ${RULE} ${SEED} ${TRAIN_ARGS} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE} ${RESUME_JOB} ${S3_MODELS}' \
+envsubst '${NAME} ${CODE_ID} ${MODEL} ${RULE} ${SEED} ${TRAIN_ARGS} ${NGPU} ${QUEUE} ${PRIORITY} ${MAX_RESTARTS} ${IMAGE} ${RESUME_JOB} ${RUN_TAG} ${S3_MODELS}' \
   < rl/kraken/onpolicy_job.yaml.tmpl > "/tmp/$NAME.yaml"
 case "$QUEUE" in *-tas) ;; *) sed -i '/gpuPerReplica/d' "/tmp/$NAME.yaml" ;; esac
 echo "submitting $NAME to $QUEUE ($PRIORITY, code $CODE_ID, $MODEL, rule $RULE, seed $SEED${RESUME_JOB:+, resume from $RESUME_JOB}, args: ${TRAIN_ARGS:-defaults})"

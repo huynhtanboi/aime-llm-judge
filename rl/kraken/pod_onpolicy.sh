@@ -35,9 +35,12 @@ if [ -z "$last" ] && [ -n "${RESUME_JOB:-}" ]; then
   SRC=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$RESUME_JOB; last=$(latest "$SRC")
   # judged rules: the predecessor's saved chunks and judge task names are reused (its verdicts are keyed by task name)
   aws s3 sync "$SRC/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
-  RESUME+=(--run-tag "$RESUME_JOB")
+  # the run tag (judge task prefix) is inherited along a chain of resumed jobs: RUN_TAG env > predecessor's RUN_TAG file > its name
+  RUN_TAG=${RUN_TAG:-$(aws s3 cp "$SRC/RUN_TAG" - 2>/dev/null || echo "$RESUME_JOB")}
+  RESUME+=(--run-tag "$RUN_TAG")
   [ -z "$last" ] && last=0
 fi
+echo "${RUN_TAG:-$JOB_NAME}" | aws s3 cp - "$OUT/RUN_TAG" --only-show-errors
 if [ -n "$last" ] && [ "$last" != 0 ]; then
   aws s3 sync "$SRC/ckpt_step$last" "$W/models/resume" --only-show-errors
   RESUME+=(--resume-from "$W/models/resume" --start-step "$last")
