@@ -40,11 +40,9 @@ while read -r run rule last seq; do
   fi
   next=$((seq + 1)); name="louislzh-aime-op-j-$run-r$next"
   echo "$run: $reason -> submitting $name (resume from $last)"
-  if QUEUE=$Q RESUME_JOB=$last rl/kraken/submit_onpolicy.sh "$name" Qwen3.5-9B "$rule" 0 "$COMMON" 2>&1 | grep -E "Success|Error" | cut -c1-200; then
-    echo "$run $rule $name $next" >> "$tmp"
-  else
-    echo "$line" >> "$tmp"
-  fi
+  out=$(QUEUE=$Q RESUME_JOB=$last rl/kraken/submit_onpolicy.sh "$name" Qwen3.5-9B "$rule" 0 "$COMMON" 2>&1 || true)
+  echo "$out" | grep -E "Success|Error|failed" | cut -c1-200
+  if echo "$out" | grep -q "Successfully submitted"; then echo "$run $rule $name $next" >> "$tmp"; else echo "$line" >> "$tmp"; fi
 done < "$STATE"
 cp "$tmp" "$STATE"
 echo "--- state"; cat "$STATE"
