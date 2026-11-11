@@ -209,7 +209,7 @@ def s3ls(prefix):
 # judge through the S3 queue
 # ---------------------------------------------------------------------------
 
-def judge_chunk(recs, problem_text, args, task, rank, poll=30):
+def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
     """Rank 0: upload the correct rollouts of mixed groups as a judge task, wait for all shards, read verdicts.
     Returns {(id, sample_idx): process_ok or None} on every rank (broadcast)."""
     verdicts = {}
@@ -227,9 +227,12 @@ def judge_chunk(recs, problem_text, args, task, rank, poll=30):
         with gzip.open(local, "wt") as f:
             for t in tasks:
                 f.write(json.dumps(t, ensure_ascii=False) + "\n")
-        if not s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz"):
-            raise RuntimeError(f"could not upload the judge task to {S3_IN}/{args.judge_prefix}/")
         claims = f"{S3_EG}/judge_claims/{args.judge_prefix}/{task}"
+        if fresh and (s3ls(claims) or s3ls(f"{S3_IN}/{args.judge_prefix}").count(f"{task}.jsonl.gz")):
+            raise RuntimeError(f"judge task {task} already exists but this chunk was freshly sampled: its verdicts would not "
+                               "match these rollouts (resume chain broken?)")
+        if fresh and not s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz"):
+            raise RuntimeError(f"could not upload the judge task to {S3_IN}/{args.judge_prefix}/")
         t0 = time.time(); last_done = -1; t_progress = t0
         while True:
             done = sum(1 for n in s3ls(claims) if n.endswith(".done"))
@@ -256,12 +259,18 @@ def judge_chunk(recs, problem_text, args, task, rank, poll=30):
             s3cp(f"{S3_EG}/judge_bytask/{task}/{name}", f"/tmp/{task}.{name}")
             rows += [json.loads(l) for l in open(f"/tmp/{task}.{name}") if l.strip()]
         if verdicts != "WAIT":
+            sent = {(t["key"]["id"], t["key"]["sample_idx"]) for t in tasks}
             for r in rows:
                 k = (r["id"], r["sample_idx"])
+                if k not in sent:
+                    raise RuntimeError(f"verdict for {k} of {task} is not one of the {len(sent)} rollouts sent: the task file "
+                                       "belongs to other rollouts (resume chain broken?)")
                 if r.get("judge_error"):
                     verdicts.setdefault(k, None)
                 else:
                     verdicts[k] = bool(r["process_ok"])
+            if len(verdicts) < 0.9 * len(sent):
+                raise RuntimeError(f"only {len(verdicts)} verdicts for {len(sent)} rollouts of {task}")
             n_err = sum(1 for v in verdicts.values() if v is None)
             log(rank, f"judge: {len(tasks)} sent, {len(verdicts)} verdicts ({n_err} failed) in {(time.time() - t0) / 60:.1f} min")
             verdicts = {f"{k[0]}|{k[1]}": v for k, v in verdicts.items()}
@@ -484,7 +493,8 @@ def main():
         #    already done for it (task <run>_c<chunk>, claims and verdicts) is reused instead of redone
         t0 = time.time()
         recs = load_chunk(chunk, rank) if judged else None
-        if recs is None:
+        fresh = recs is None
+        if fresh:
             probs = schedule(chunk)
             local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
             recs = gather_samples(local, world)
@@ -500,7 +510,7 @@ def main():
         t0 = time.time(); jstats = {}
         if judged:
             task = f"{run_tag}_c{chunk}"          # deterministic: a restarted run finds its own judge task and verdicts
-            verd = judge_chunk(recs, problem_text, args, task, rank)
+            verd = judge_chunk(recs, problem_text, args, task, rank, fresh=fresh)
             if verd == "WAIT":
                 if step > args.start_step and not os.path.isdir(os.path.join(args.out, f"ckpt_step{step}")):
                     save_ckpt(step)       # normally present (ckpt_every == steps_per_chunk); the resume point of the next job

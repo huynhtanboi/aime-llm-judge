@@ -31,13 +31,28 @@ wait
 latest() { aws s3 ls "$1/" 2>/dev/null | awk '{print $2}' | grep -oE 'ckpt_step[0-9]+' | sed 's/ckpt_step//' | sort -n | tail -1 || true; }
 SRC=$OUT; last=$(latest "$OUT")
 RESUME=()
-if [ -z "$last" ] && [ -n "${RESUME_JOB:-}" ]; then
-  SRC=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$RESUME_JOB; last=$(latest "$SRC")
-  # judged rules: the predecessor's saved chunks and judge task names are reused (its verdicts are keyed by task name)
-  aws s3 sync "$SRC/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
-  # the run tag (judge task prefix) is inherited along a chain of resumed jobs: RUN_TAG env > predecessor's RUN_TAG file > its name
-  RUN_TAG=${RUN_TAG:-$(aws s3 cp "$SRC/RUN_TAG" - 2>/dev/null || echo "$RESUME_JOB")}
+# RESUME_JOB may itself have resumed from an earlier job without saving a checkpoint (exited while the judge worked):
+# walk the chain through PREV_JOB markers until a checkpoint is found, collecting every ancestor's saved chunks and the
+# run tag (judge task prefix). 11/11: without this, three runs restarted from step 0 and re-sampled chunks whose judge
+# tasks were already done, so old verdicts were applied to new rollouts.
+# chunks: always collect the chain's saved chunks (own prefix first; a same-name restart lost /tmp but may still be waiting on a
+# chunk an ancestor sampled), stopping at the ancestor that holds the checkpoint we resume from
+aws s3 sync "$OUT/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
+prev=${RESUME_JOB:-$(aws s3 cp "$OUT/PREV_JOB" - 2>/dev/null || true)}; hops=0; found=$last
+while [ -n "$prev" ] && [ $hops -lt 50 ]; do
+  P=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$prev; l=$(latest "$P")
+  aws s3 sync "$P/chunks" "$W/train/chunks" --only-show-errors 2>/dev/null || true
+  RUN_TAG=${RUN_TAG:-$(aws s3 cp "$P/RUN_TAG" - 2>/dev/null || true)}
+  echo "chain: $prev has ${l:+ckpt_step$l}${l:-no checkpoint}"
+  if [ -z "$found" ] && [ -n "$l" ]; then SRC=$P; last=$l; found=1; fi
+  [ -n "$found" ] && break
+  prev=$(aws s3 cp "$P/PREV_JOB" - 2>/dev/null || true); hops=$((hops + 1))
+done
+ls "$W/train/chunks" 2>/dev/null | tr '\n' ' ' | sed 's/^/saved chunks: /'; echo
+if [ -n "${RESUME_JOB:-}" ]; then
+  RUN_TAG=${RUN_TAG:-$RESUME_JOB}
   RESUME+=(--run-tag "$RUN_TAG")
+  echo "$RESUME_JOB" | aws s3 cp - "$OUT/PREV_JOB" --only-show-errors
   [ -z "$last" ] && last=0
 fi
 echo "${RUN_TAG:-$JOB_NAME}" | aws s3 cp - "$OUT/RUN_TAG" --only-show-errors
