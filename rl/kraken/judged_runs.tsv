@@ -1,4 +1,4 @@
-# run rule last_job seq   (RUN_TAG of all three is the original -s0c job; r1/r3/r4 of clean+cpen are BOGUS or empty, never resume from them; flawed-r4 is good)
-clean clean louislzh-aime-op-j-clean-r5 5
-flawed flawed louislzh-aime-op-j-flawed-r4 4
-cpen clean_pen louislzh-aime-op-j-cpen-r5 5
+# run rule last_job seq   (RUN_TAG = original -s0c job; never resume from r1, clean/cpen r3/r4)
+clean clean louislzh-aime-op-j-clean-r6 6
+flawed flawed louislzh-aime-op-j-flawed-r5 5
+cpen clean_pen louislzh-aime-op-j-cpen-r6 6
