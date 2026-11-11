@@ -9,6 +9,8 @@ set -euo pipefail
 export USER=${USER:-louislzh} HOME=${HOME:-/tmp/home}; mkdir -p "$HOME"
 aws configure set default.s3.max_concurrent_requests 64
 W=/tmp/aime; C=$W/code; rm -rf "$W/train"; mkdir -p "$C" "$W/train"
+OUT=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$JOB_NAME
+[ -n "${RESUME_JOB:-}" ] && echo "$RESUME_JOB" | aws s3 cp - "$OUT/PREV_JOB" --only-show-errors   # chain marker, written before anything slow
 S=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh}   # models + wheels; an ap-south-1 mirror (agi-dataprep-ap-south-1) for the B200 queue
 S_US=s3://agi-dataprep-us-east-1/louislzh
 aws s3 cp "$S/code/aime-$CODE_ID.tar.gz" - | tar -xz -C "$C"
@@ -50,9 +52,13 @@ while [ -n "$prev" ] && [ $hops -lt 50 ]; do
 done
 ls "$W/train/chunks" 2>/dev/null | tr '\n' ' ' | sed 's/^/saved chunks: /'; echo
 if [ -n "${RESUME_JOB:-}" ]; then
-  RUN_TAG=${RUN_TAG:-$RESUME_JOB}
+  # a resumed run must find a checkpoint and a run tag somewhere in its chain; starting from step 0 under a new tag would be a
+  # different experiment (11/11: two jobs did exactly that after their predecessor was stopped before it wrote PREV_JOB)
+  if [ -z "$last" ] || [ -z "${RUN_TAG:-}" ]; then
+    [ "${ALLOW_FRESH:-0}" = 1 ] || { echo "RESUME_JOB=$RESUME_JOB: no checkpoint (${last:-none}) or run tag (${RUN_TAG:-none}) found in the chain; refusing to start from scratch (set ALLOW_FRESH=1 to override)" >&2; exit 1; }
+    RUN_TAG=${RUN_TAG:-$RESUME_JOB}
+  fi
   RESUME+=(--run-tag "$RUN_TAG")
-  echo "$RESUME_JOB" | aws s3 cp - "$OUT/PREV_JOB" --only-show-errors
   [ -z "$last" ] && last=0
 fi
 echo "${RUN_TAG:-$JOB_NAME}" | aws s3 cp - "$OUT/RUN_TAG" --only-show-errors
