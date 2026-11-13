@@ -62,7 +62,7 @@ CLAIMS=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_c
 BYTASK=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_bytask
 hb() { date -u +%s | aws s3 cp - "$CLAIMS/_hb/$JOB_NAME" --only-show-errors 2>/dev/null || true; }
 hb
-( while sleep 300; do hb; for f in "$V"/*.verdicts.jsonl; do [ -f "$f" ] || continue; t=$(basename "$f" .verdicts.jsonl); aws s3 cp "$f" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || true; done; done ) &
+( while sleep 300; do hb; for f in "$V"/*.verdicts.jsonl; do [ -f "$f" ] || continue; t=$(basename "$f" .verdicts.jsonl); aws s3 cp "$f" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || true; done; [ -f "$V/judge.log" ] && aws s3 cp "$V/judge.log" "$OUT/logs/judge.log" --only-show-errors 2>/dev/null || true; done ) &
 UP=$!
 trap 'kill $UP 2>/dev/null || true' EXIT
 
@@ -180,11 +180,46 @@ while :; do
     files+=("$V/$t.jsonl.gz"); shs+=("$sh"); names+=("$t")
   done
   echo "judging units: ${units[*]} $(date -u +%FT%TZ)"
+  # Units of several tasks are judged in one request pool, so a chunk whose own rows are all judged used to wait for the
+  # whole pool (11/13: a trainer waited for another run's chunk on the same worker). This watcher marks a unit done
+  # (verdicts uploaded first, then the marker) as soon as every key of its shard has a verdict row.
+  early_done() {
+    local marked=" " t sh
+    while sleep 60; do
+      for u in "${units[@]}"; do
+        t=${u% *}; sh=${u#* }
+        case "$marked" in *" $t/$sh "*) continue;; esac
+        [ -f "$V/$t.verdicts.jsonl" ] || continue
+        $PY - "$V/$t.jsonl.gz" "$V/$t.verdicts.jsonl" "$sh" "$NSHARDS" <<'PYEOF' || continue
+import gzip, json, sys
+tf, vf, sh, ns = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+with gzip.open(tf, "rt") as f:
+    tasks = [json.loads(l) for l in f if l.strip()]
+need = {json.dumps(t["key"], sort_keys=True) for t in tasks[sh::ns]}
+have = set()
+for line in open(vf):
+    try:
+        r = json.loads(line)
+        have.add(json.dumps({k: r[k] for k in sorted(r["_key"])}, sort_keys=True))
+    except Exception:
+        pass            # a row still being written
+sys.exit(0 if need and need <= have else 1)
+PYEOF
+        aws s3 cp "$V/$t.verdicts.jsonl" "$OUT/$t/verdicts.jsonl" --only-show-errors 2>/dev/null || continue
+        aws s3 cp "$V/$t.verdicts.jsonl" "$BYTASK/$t/$JOB_NAME.jsonl" --only-show-errors 2>/dev/null || continue
+        echo "$JOB_NAME $(date -u +%FT%TZ) early" | aws s3 cp - "$CLAIMS/$t/$sh.done" --only-show-errors 2>/dev/null || continue
+        marked="$marked$t/$sh "
+        echo "UNIT_DONE_EARLY $t shard $sh $(date -u +%FT%TZ)" | tee -a "$V/judge.log"
+      done
+    done
+  }
+  early_done & ED=$!
   set +e
   $PY rl/judge_vllm.py --tasks "${files[@]}" --shards "${shs[@]}" --out-dir "$V" --urls $URLS "${KW[@]}" "${LIM[@]}" \
     --num-shards "$NSHARDS" --retry-failed \
     --concurrency "${CONC:-64}" --max-tokens "${MAXTOK:-32768}" --temperature "${TEMP:-1.0}" 2>&1 | tee -a "$V/judge.log"
   rc=${PIPESTATUS[0]}
+  kill $ED 2>/dev/null; wait $ED 2>/dev/null
   set -e
   for t in $(printf '%s\n' "${names[@]}" | sort -u); do
     aws s3 cp "$V/$t.verdicts.jsonl" "$OUT/$t/verdicts.jsonl" --only-show-errors
