@@ -382,9 +382,11 @@ def main():
         k = chunk % chunks_per_epoch
         return [problems[i] for i in order[k * args.chunk_problems:(k + 1) * args.chunk_problems]]
 
-    def evaluate(step):
+    def evaluate(step, only_missing=False):
         t0 = time.time()
         for name, probs in eval_sets:
+            if only_missing and os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)):
+                continue          # finished before the preemption (11/13: flawed-s1c step 48 had eval but not eval18)
             local = sample(llm, tok, probs, args.eval_n // world, args.max_tokens, seed=10_000 + rank)
             recs = gather_samples(local, world)
             if rank == 0:
@@ -485,9 +487,9 @@ def main():
     idle_streak = 0
     step = args.start_step
     if (step and args.eval_every and step % args.eval_every == 0
-            and not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}"))):
-        log(rank, f"resumed at step {step}: its evaluation is missing (preempted during eval), running it now")
-        evaluate(step)
+            and any(not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)) for name, _ in eval_sets)):
+        log(rank, f"resumed at step {step}: part of its evaluation is missing (preempted during eval), running it now")
+        evaluate(step, only_missing=True)
     chunk = step // args.steps_per_chunk
     while step < args.steps:
         t_chunk = time.time()
