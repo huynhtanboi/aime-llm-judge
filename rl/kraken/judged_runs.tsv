@@ -8,3 +8,6 @@ answer-s1 answer louislzh-aime-op-j-answer-s1c 0
 clean-s1 clean louislzh-aime-op-j-clean-s1c 0
 flawed-s1 flawed louislzh-aime-op-j-flawed-s1c 0
 cpen-s1 clean_pen louislzh-aime-op-j-cpen-s1c 0
+# Dr. GRPO series (11/15, --adv-norm none, judged rules with --judge-all; RUN_TAG = job name): louislzh-aime-op-d-{answer,cpen,partial}-s{0,1}
+# partial: alpha 0.2 beta 0.2, W from the proxy P(wrong | first error) on 517 wrong + 1919 correct training rollouts (rl/EXPERIMENT.md s8):
+#   E1 1.0, E2 0.6, E3 0.7 (no data, placeholder), E4 0.9 (n=12), E5 0.55, E6 0.45, NOVEL 0.5 (no data)
