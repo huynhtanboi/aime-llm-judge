@@ -17,7 +17,7 @@ export IMAGE=${IMAGE:-390403869367.dkr.ecr.$REG.amazonaws.com/agi-dataprep-multi
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
 case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
-case "$RULE" in answer|random|finish|clean|flawed|clean_pen) ;; *) echo "unknown rule $RULE" >&2; exit 1;; esac
+case "$RULE" in answer|random|finish|clean|flawed|clean_pen|partial) ;; *) echo "unknown rule $RULE" >&2; exit 1;; esac
 case "$QUEUE" in *ap-south-1*) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-ap-south-1/louislzh};; *) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh};; esac
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
 export CODE_ID

@@ -19,6 +19,7 @@ Reward rules
   clean    judge: correct & error-free reasoning 1, wrong 0, correct & flawed EXCLUDED
   flawed   judge: correct & flawed 1, wrong 0, correct & clean EXCLUDED
   clean_pen  correct & clean 1, correct & flawed 0, wrong 0
+  partial  correct 1 - alpha*W[first error]; wrong with an answer beta*(1 - W[first error]); no answer 0 (needs --judge-all)
 Judged rules send the correct rollouts of mixed groups as a task file to <egress>/aime/judge_in/<judge-prefix>/ and
 wait until persistent judge workers (rl/kraken/submit_judge.sh ... QUEUE_PREFIX=<judge-prefix>) have finished all
 shards (markers under judge_claims/<prefix>/<task>/<shard>.done; verdicts under judge_bytask/<task>/).
@@ -53,8 +54,11 @@ sys.path.insert(0, HERE)
 from common import answer_ok, build_messages, ENABLE_THINKING, extract_answer_strict, load_problems_jsonl  # noqa: E402
 from train_grpo import assign_to_ranks, build_policy, checkpoint_name, log, write_hf_checkpoint  # noqa: E402
 
-RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen")
-JUDGED = ("clean", "flawed", "clean_pen")
+RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen", "partial")
+JUDGED = ("clean", "flawed", "clean_pen", "partial")
+# partial credit (user 11/15): correct -> 1 - alpha * W[first error]; wrong with a final answer -> beta * (1 - W[first error]);
+# no final answer (truncated / nothing extracted) -> 0. W: severity of the first error type (C0 = no error = 0).
+DEFAULT_W = {"C0": 0.0, "E1": 1.0, "E2": 0.8, "E3": 0.7, "E4": 0.5, "E5": 0.4, "E6": 0.2, "NOVEL": 0.5}
 S3_EG = "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime"
 # pods cannot write to agi-dataprep (AccessDenied, smoke5 11/9), so training-time judge tasks go to the egress bucket; the q4
 # judge workers are started with JUDGE_IN=.../aime/judge_in so they list this location (rl/kraken/pod_judge.sh)
@@ -73,7 +77,21 @@ def label_of(s):
     return "UNK" if ok is None else ("GC" if ok else "SC")
 
 
-def rewards_for(rule, samples, rng):
+def has_answer(s):
+    return s["finish_reason"] == "stop" and s.get("pred") is not None
+
+
+def first_error(s):
+    """Type of the earliest judged error (C0 = none); None when the sample has no usable verdict."""
+    if s.get("process_ok") is None:
+        return None
+    errs = s.get("errors") or []
+    if s["process_ok"] or not errs:
+        return "C0"
+    return min(errs, key=lambda e: (e.get("start_step") if isinstance(e.get("start_step"), int) else 10 ** 9))["type"]
+
+
+def rewards_for(rule, samples, rng, alpha=0.2, beta=0.2, W=DEFAULT_W):
     """Returns a list of float rewards or None (excluded) per sample."""
     if rule == "answer":
         return [1.0 if s["answer_ok"] else 0.0 for s in samples]
@@ -82,19 +100,34 @@ def rewards_for(rule, samples, rng):
     if rule == "random":
         p = sum(s["answer_ok"] for s in samples) / len(samples)
         return [1.0 if rng.random() < p else 0.0 for _ in samples]
+    if rule == "partial":
+        out = []
+        for s in samples:
+            if not has_answer(s):
+                out.append(0.0); continue
+            e = first_error(s)
+            if e is None:                       # judged but no usable verdict: excluded
+                out.append(None); continue
+            w = W.get(e, W["NOVEL"])
+            out.append(1.0 - alpha * w if s["answer_ok"] else beta * (1.0 - w))
+        return out
     table = {"clean": {"GC": 1.0, "IC": 0.0}, "flawed": {"SC": 1.0, "IC": 0.0},
              "clean_pen": {"GC": 1.0, "SC": 0.0, "IC": 0.0}}[rule]
     return [table.get(label_of(s)) for s in samples]
 
 
-def advantages(rewards):
-    """rewards may contain None (excluded); returns (adv list with None kept, std over the included ones)."""
+def advantages(rewards, norm="std"):
+    """rewards may contain None (excluded); returns (adv list with None kept, std over the included ones).
+    norm="std": GRPO (r - mean) / std; norm="none": Dr. GRPO (Liu et al. 2025) r - mean, so that reward gaps keep their size."""
     inc = [r for r in rewards if r is not None]
     if len(inc) < 2:
         return [None] * len(rewards), 0.0
     m = sum(inc) / len(inc)
     sd = (sum((r - m) ** 2 for r in inc) / len(inc)) ** 0.5
-    return [None if r is None else (r - m) / (sd + 1e-6) for r in rewards], sd
+    if sd < 1e-9:
+        return [None] * len(rewards), 0.0
+    div = (sd + 1e-6) if norm == "std" else 1.0
+    return [None if r is None else (r - m) / div for r in rewards], sd
 
 
 # ---------------------------------------------------------------------------
@@ -217,10 +250,12 @@ def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
         tasks = []
         for rec in recs:
             oks = [s["answer_ok"] for s in rec["samples"]]
-            if not (0 < sum(oks) < len(oks)):
+            if not args.judge_all and not (0 < sum(oks) < len(oks)):
                 continue
             for s in rec["samples"]:
-                if s["answer_ok"]:
+                # mixed groups' correct rollouts by default; with --judge-all every group, and for the partial rule also the
+                # wrong rollouts that gave a final answer (their first error sets the partial credit)
+                if s["answer_ok"] or (args.rule == "partial" and has_answer(s)):
                     tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"]}, "problem_idx": rec["id"],
                                   "problem": problem_text[rec["id"]], "gt_answer": rec["gt"], "solution": s["text"]})
         local = f"/tmp/{task}.jsonl.gz"
@@ -268,7 +303,7 @@ def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
                 if r.get("judge_error"):
                     verdicts.setdefault(k, None)
                 else:
-                    verdicts[k] = bool(r["process_ok"])
+                    verdicts[k] = {"process_ok": bool(r["process_ok"]), "errors": r.get("errors") or []}
             if len(verdicts) < 0.9 * len(sent):
                 raise RuntimeError(f"only {len(verdicts)} verdicts for {len(sent)} rollouts of {task}")
             n_err = sum(1 for v in verdicts.values() if v is None)
@@ -298,6 +333,14 @@ def main():
     ap.add_argument("--group-size", type=int, default=32, help="rollouts per problem, split over ranks")
     ap.add_argument("--max-tokens", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=2e-6)
+    ap.add_argument("--adv-norm", choices=("std", "none"), default="std",
+                    help="std: GRPO (r-mean)/std; none: Dr. GRPO r-mean (reward gaps keep their size; the loss is already a batch "
+                         "token mean, i.e. no per-response length normalisation)")
+    ap.add_argument("--judge-all", action="store_true", help="judge every group (not only mixed ones): all-correct groups "
+                    "then get a process signal; the partial rule also judges wrong rollouts with a final answer")
+    ap.add_argument("--alpha", type=float, default=0.2, help="partial: penalty scale for a flawed correct answer")
+    ap.add_argument("--beta", type=float, default=0.2, help="partial: credit scale for a wrong answer (keep beta < 1 - alpha)")
+    ap.add_argument("--weights", default=None, help="partial: first-error severities, e.g. 'E1:1,E2:0.8,E3:0.7,E4:0.5,E5:0.4,E6:0.2,NOVEL:0.5'")
     ap.add_argument("--warmup-steps", type=int, default=10)
     ap.add_argument("--clip", type=float, default=0.2, help="PPO clip (only matters with --steps-per-chunk > 1)")
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
@@ -326,6 +369,13 @@ def main():
         root = os.path.dirname(HERE)
         args.eval_task = [f"eval={root}/data/problems/aime_2024_2026.jsonl", f"eval18={root}/data/problems/aime_2018_2020.jsonl"]
     judged = args.rule in JUDGED
+    W = dict(DEFAULT_W)
+    if args.weights:
+        W.update({k: float(v) for k, v in (kv.split(":") for kv in args.weights.split(","))})
+    if args.rule == "partial":
+        assert args.beta < 1 - args.alpha, "the best wrong answer must score below the worst correct one"
+        if not args.judge_all:
+            raise SystemExit("--rule partial needs --judge-all")
     if judged and not args.judge_prefix:
         raise SystemExit("judged rules need --judge-prefix")
     if args.chunk_problems is None:
@@ -527,15 +577,22 @@ def main():
                 sys.exit(0)
             for rec in recs:
                 for s in rec["samples"]:
-                    if s["answer_ok"]:
-                        s["process_ok"] = verd.get(f"{rec['id']}|{s['sample_idx']}")
+                    v = verd.get(f"{rec['id']}|{s['sample_idx']}")
+                    if s["answer_ok"] or (args.rule == "partial" and has_answer(s)):
+                        s["process_ok"] = None if v is None else v["process_ok"]
+                        s["errors"] = [] if v is None else v["errors"]
             labs = [label_of(s) for rec in recs for s in rec["samples"]]
             jstats = {"n_GC": labs.count("GC"), "n_SC": labs.count("SC"), "n_UNK": labs.count("UNK"), "n_IC": labs.count("IC"),
                       "sec_judge": round(time.time() - t0, 1)}
+            if args.rule == "partial":
+                fe = [(s["answer_ok"], first_error(s)) for rec in recs for s in rec["samples"] if has_answer(s)]
+                for ok, tag in ((True, "C"), (False, "I")):
+                    for e in ("C0", "E1", "E2", "E3", "E4", "E5", "E6", "NOVEL"):
+                        jstats[f"n_{tag}_{e}"] = sum(1 for o, x in fe if o == ok and x == e)
         groups, n_all_ok, n_all_bad, n_novar = [], 0, 0, 0
         for rec in recs:
-            r = rewards_for(args.rule, rec["samples"], rng_reward)
-            adv, sd = advantages(r)
+            r = rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W)
+            adv, sd = advantages(r, args.adv_norm)
             for s, rr, a in zip(rec["samples"], r, adv):
                 s["label"] = label_of(s) if judged else ("C" if s["answer_ok"] else "I"); s["reward"] = rr
             if sd == 0:
