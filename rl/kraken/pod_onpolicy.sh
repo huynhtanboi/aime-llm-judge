@@ -61,6 +61,17 @@ if [ -n "${RESUME_JOB:-}" ]; then
   RESUME+=(--run-tag "$RUN_TAG")
   [ -z "$last" ] && last=0
 fi
+# branch (11/17): start a NEW run -- own run tag, freshly sampled chunks -- from a specific checkpoint of another job,
+# BRANCH_FROM=<job>:<step> (partial credit for 48 steps, then clean_pen). Applies only while this job has no checkpoint of its own;
+# after a preemption it resumes from its own ckpt like any other run.
+BRANCH_STEP=
+if [ -n "${BRANCH_FROM:-}" ] && [ -z "$last" ]; then
+  bj=${BRANCH_FROM%:*}; bs=${BRANCH_FROM##*:}
+  B=s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/$bj
+  aws s3 ls "$B/ckpt_step$bs/" >/dev/null 2>&1 || { echo "BRANCH_FROM: $B/ckpt_step$bs not found" >&2; exit 1; }
+  SRC=$B; last=$bs; BRANCH_STEP=$bs
+  echo "branching from $bj step $bs under run tag ${RUN_TAG:-$JOB_NAME}"
+fi
 echo "${RUN_TAG:-$JOB_NAME}" | aws s3 cp - "$OUT/RUN_TAG" --only-show-errors
 # ---- run lock: the same run may be queued in several queues (user 11/11: "提交多个 queue 都行"). The first job to get a node
 # trains and heartbeats; later ones stand by on their node and take over when the holder's heartbeat goes stale (preempted).
@@ -111,7 +122,11 @@ if [ -n "$last" ] && [ "$last" != 0 ]; then
   aws s3 cp "$SRC/metrics.jsonl" - 2>/dev/null | /tmp/vllm_env/bin/python "$W/keep_rows.py" "$last" > "$W/train/metrics.jsonl" || true
   echo "kept $(wc -l < "$W/train/metrics.jsonl") metric rows up to step $last"
   aws s3 cp "$SRC/train.log" "$OUT/train.log.$last" --only-show-errors 2>/dev/null || true
-  aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true   # so a missing eval is detected
+  if [ -n "$BRANCH_STEP" ]; then   # only the branch point's eval (the branch's later evals are its own)
+    aws s3 sync "$SRC/eval32/step$BRANCH_STEP" "$W/train/eval32/step$BRANCH_STEP" --only-show-errors 2>/dev/null || true
+  else
+    aws s3 sync "$SRC/eval32" "$W/train/eval32" --only-show-errors 2>/dev/null || true   # so a missing eval is detected
+  fi
   echo "resuming from step $last of $SRC"
 fi
 echo "inputs ready $(date -u +%FT%TZ)"; nvidia-smi -L || true
