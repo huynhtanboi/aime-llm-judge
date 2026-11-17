@@ -12,7 +12,7 @@ date -u
 for r in "${RUNS[@]}"; do
   job=louislzh-aime-op-$r
   last=$(aws s3 cp "$E/train/$job/metrics.jsonl" - 2>/dev/null | tail -1)
-  echo "$r: $(echo "$last" | python3 -c 'import sys,json; r=json.loads(sys.stdin.readline() or "{}"); print("step", r.get("step"), "groups", r.get("usable_groups"), "reward", r.get("mean_reward"), "acc", r.get("batch_acc"), "ent", round(r.get("entropy",0),3), "kl", round(r.get("kl_old",0),3))') $(aws s3 ls "$E/runs/$job/" | grep -o DONE) hb $(aws s3 ls "$E/runs/$job/hb/" | sort | tail -1 | awk '{print $2}')"
+  echo "$r: $(echo "$last" | python3 -c 'import sys,json; r=json.loads(sys.stdin.readline().strip() or "{}"); print("step", r.get("step"), "groups", r.get("usable_groups"), "reward", r.get("mean_reward"), "acc", r.get("batch_acc"), "ent", round(r.get("entropy",0),3), "kl", round(r.get("kl_old",0),3))') $(aws s3 ls "$E/runs/$job/" | grep -o DONE) hb $(aws s3 ls "$E/runs/$job/hb/" | sort | tail -1 | awk '{print $2}')"
   for k in $(aws s3 ls "$E/train/$job/eval32/" 2>/dev/null | awk '{print $2}' | tr -d / | sed 's/step//'); do
     [ -f "rl/results/${job}__eval32__step${k}__eval18.csv" ] && continue
     aws s3 ls "$E/train/$job/eval32/step$k/eval18/" >/dev/null 2>&1 || continue
