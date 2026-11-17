@@ -2,7 +2,8 @@
 # Submit an on-cluster judge job (one whole node).   rl/kraken/submit_judge.sh NAME MODELSHORT "TASKS" [LIMIT]
 #   TASKS may list several task files (space-separated); the job judges shard SHARD of NSHARDS of all of them in one pool.
 #   Persistent worker instead: QUEUE_PREFIX=q1 rl/kraken/submit_judge.sh NAME MODELSHORT "" -> judges every file under
-#   s3://.../aime/judge_in/q1/ as it appears, exits after IDLE_MIN (20) minutes without new files.
+#   s3://.../aime/judge_in/q1/ as it appears, exits after IDLE_MIN (20, max 60) minutes without new files. The platform's
+#   idle_workload_termination stops GPU jobs idle for ~2 h (11/16: 16 workers with IDLE_MIN=240 were stopped), so IDLE_MIN is capped at 60.
 #   MODELSHORT: kimi26 | dsv4 | dsv41 | glm53 | minimax27 | minimax3 | qwen35a3   (model dir, TP and vLLM flags below,
 #               as used by the LBR multi-model runs); TASKS = file name under s3://.../louislzh/aime/judge_in/ (no suffix)
 # env: SHARD (0), NSHARDS (1), TAKE (2: work units a queue worker judges per round), JUDGE_IN (task root; training pods write
@@ -33,6 +34,7 @@ export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || ec
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
 export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} IMAGE=${IMAGE:-$R:louislzh-lbr-v1} MAX_RESTARTS=${MAX_RESTARTS:-40}
 export QUEUE_PREFIX=${QUEUE_PREFIX:-} JUDGE_IN=${JUDGE_IN:-} IDLE_MIN=${IDLE_MIN:-20} TAKE=${TAKE:-2} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
+[ "$IDLE_MIN" -le 60 ] || { echo "IDLE_MIN $IDLE_MIN > 60: capped at 60 (platform stops jobs idle ~2 h)" >&2; export IDLE_MIN=60; }
 [ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
