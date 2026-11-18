@@ -15,3 +15,4 @@ cpen-s1 clean_pen louislzh-aime-op-j-cpen-s1c 0
 #   louislzh-aime-op-d-switch-s{0,1}   = partial (alpha .2) steps 1-48 (BRANCH_FROM louislzh-aime-op-d-partial-s{0,1}:48) then clean_pen 48-144
 #   louislzh-aime-op-d-partial5-s{0,1} = partial with alpha 0.5, beta 0.2, same W, from scratch
 # 11/18: seed 2 of the GRPO-schedule rules (section 7 power): louislzh-aime-op-j-{answer,clean,flawed,cpen}-s2c (std adv-norm, mixed groups judged)
+# 11/18: third seeds for section 8: louislzh-aime-op-d-partial5-s2 (alpha .5), louislzh-aime-op-d-partial-s2 (alpha .2; its step-48 ckpt is the branch point for a future switch-s2)
