@@ -1,5 +1,5 @@
 """Figure 5 of rl/EXPERIMENT.md section 8: Dr. GRPO series (no std normalisation), answer-only vs clean/penalise-flawed vs
-partial credit, two seeds, 144 steps. English labels (no CJK font on devdsk).
+partial credit, 2-3 seeds, 144 steps. English labels (no CJK font on devdsk).
 
     python rl/plot_drgrpo.py   -> rl/figures/fig5_drgrpo.png
 
@@ -25,8 +25,10 @@ BASE_STEM = "louislzh-aime-ro-q9b-ev32-16k"
 STEPS = (48, 96, 144)
 RUNS = [("answer only (control)", "C0", "answer"),
         ("reward clean, penalise flawed", "C1", "cpen"),
-        ("partial credit (first-error severity)", "C4", "partial")]
-SEEDS = (0, 1)
+        ("partial credit, alpha 0.2", "C4", "partial"),
+        ("partial credit, alpha 0.5", "C6", "partial5"),
+        ("partial 48 steps, then clean/penalise", "C2", "switch")]
+SEEDS = (0, 1, 2)
 
 
 def acc(stem):
@@ -51,7 +53,7 @@ def clean_rate(label, stem):
 def main():
     base_acc = acc(BASE_STEM); base_pq = pq("base16k"); base_clean = clean_rate("base16k", BASE_STEM)
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
-    w = 11
+    w = 7
     for i, (label, col, rule) in enumerate(RUNS):
         A, P, C = {}, {}, {}
         for sd in SEEDS:
@@ -69,12 +71,13 @@ def main():
         axes[0].plot([0] + ks, [base_acc] + [sum(d[k] for d in A.values()) / len(A) for k in ks], "-o", color=col, ms=5, lw=2.2,
                      label=f"{label} (mean of {len(A)} seeds)")
         for ax, data in ((axes[1], P), (axes[2], C)):
+            labelled = False
             for k in STEPS:
                 vals = [d[k] for d in data.values() if k in d]
                 if not vals:
                     continue
-                x = k + (i - 1) * w; m = sum(vals) / len(vals)
-                ax.bar(x, m, width=w, color=col, alpha=0.85, label=label if k == 48 else None)
+                x = k + (i - 2) * w; m = sum(vals) / len(vals)
+                ax.bar(x, m, width=w, color=col, alpha=0.85, label=None if labelled else label); labelled = True
                 ax.plot([x] * len(vals), vals, "o", color="k", ms=3, alpha=0.7)
                 ax.text(x, m + 0.004, f"{m:.3f}", ha="center", fontsize=6.5)
     axes[0].axhline(base_acc, color="k", lw=0.8, ls=":", label=f"initial model ({base_acc:.3f})")

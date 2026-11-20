@@ -1,4 +1,4 @@
-"""Figure 4 of rl/EXPERIMENT.md section 7: judged reward rules on the chunked on-policy schedule (144 steps), two seeds.
+"""Figure 4 of rl/EXPERIMENT.md section 7: judged reward rules on the chunked on-policy schedule (144 steps), three seeds.
 English labels (no CJK font on devdsk).
 
     python rl/plot_judged.py   -> rl/figures/fig4_judged_rules.png
@@ -47,6 +47,7 @@ RUNS = [
 SEEDS = {
     0: lambda rule, k: (f"j-{ {'answer': 'answer-s0', 'clean': 'clean-r5' if k == 48 else 'clean-mt', 'flawed': 'flawed-r4' if k == 48 else 'flawed-mt', 'cpen': 'cpen-r5' if k == 48 else 'cpen-mt'}[rule]}-step{k}", s0(rule, k)),
     1: lambda rule, k: (f"j-{rule}-s1c-step{k}", f"louislzh-aime-op-j-{rule}-s1c__eval32__step{k}"),
+    2: lambda rule, k: (f"j-{rule}-s2c-step{k}", f"louislzh-aime-op-j-{rule}-s2c__eval32__step{k}"),
 }
 
 
