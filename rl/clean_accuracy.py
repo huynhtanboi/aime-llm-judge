@@ -1,6 +1,6 @@
 """Clean-correct rate ("真对率"): share of ALL solutions whose answer is correct and whose reasoning the judge found error-free.
 
-    python rl/clean_accuracy.py base16k=louislzh-aime-ro-q9b-ev32-16k j-clean-mt-step96=louislzh-aime-op-j-clean-mt__eval32__step96 ...
+    python rl/clean_accuracy.py [--judge=kimi-k2.6] base16k=louislzh-aime-ro-q9b-ev32-16k j-clean-mt-step96=louislzh-aime-op-j-clean-mt__eval32__step96 ...
 
 Each argument is <label name>=<result stem>: labels from rl/data/labels/eval/<label name>__kimi-k2.6.jsonl (8 judged correct
 solutions per problem), per-problem answer counts from rl/results/<stem>__eval.csv and __eval18.csv (32 per problem).
@@ -22,9 +22,12 @@ from compare_evals import load  # noqa: E402
 R = os.path.join(HERE, "results")
 
 
-def per_problem(label, stem):
+JUDGE = "kimi-k2.6"
+
+
+def per_problem(label, stem, judge=None):
     rows = load(f"{R}/{stem}__eval.csv+{R}/{stem}__eval18.csv")
-    path = os.path.join(HERE, "data", "labels", "eval", f"{label}__kimi-k2.6.jsonl")
+    path = os.path.join(HERE, "data", "labels", "eval", f"{label}__{judge or JUDGE}.jsonl")
     ok = collections.defaultdict(lambda: [0, 0])
     for line in open(path):
         r = json.loads(line)
@@ -44,7 +47,11 @@ def per_problem(label, stem):
 
 
 def main():
-    specs = [a.split("=", 1) for a in sys.argv[1:]]
+    global JUDGE
+    args = sys.argv[1:]
+    if args and args[0].startswith("--judge="):
+        JUDGE = args[0].split("=", 1)[1]; args = args[1:]
+    specs = [a.split("=", 1) for a in args]
     data = [(label, per_problem(label, stem)) for label, stem in specs]
     keys = sorted(data[0][1])
     rng = random.Random(0)
