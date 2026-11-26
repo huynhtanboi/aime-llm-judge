@@ -36,7 +36,8 @@ def fetch(task):
                               capture_output=True).returncode == 0:
                 break
         else:
-            raise SystemExit(f"task file {task}.jsonl.gz not found under {IN}")
+            print(f"task file {task}.jsonl.gz not found under {IN} (expired credentials?); skipping", flush=True)
+            return None
     with gzip.open(local, "rt") as f:
         return [json.loads(l) for l in f if l.strip()]
 
@@ -50,6 +51,8 @@ def main():
     args = ap.parse_args()
     for task in args.tasks:
         rows = fetch(task)
+        if not rows:
+            continue
         name = rows[0]["key"]["model"]
         out_path = os.path.join(LABEL_DIR, "eval", f"{name}__{JUDGE_NAME}.jsonl")
         done = read_labels(out_path)
