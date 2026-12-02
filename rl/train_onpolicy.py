@@ -453,6 +453,8 @@ def main():
     ap.add_argument("--eval-task", action="append", default=None, help="name=path[:n] (repeatable; n = rollouts per problem, "
                     "default --eval-n); default eval + eval18")
     ap.add_argument("--eval-limit", type=int, default=None)
+    ap.add_argument("--eval-at-start", action="store_true", help="evaluate the initial policy (step 0) before training; with "
+                    "--steps 0 this is a pure evaluation job")
     ap.add_argument("--ckpt-every", type=int, default=25)
     ap.add_argument("--snapshot-every", type=int, default=25, help="save the chunk's rollouts every k steps (0 = never)")
     ap.add_argument("--stop-after-idle", type=int, default=20,
@@ -735,6 +737,9 @@ def main():
             and any(not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)) for name, _, _ in eval_sets)):
         log(rank, f"resumed at step {step}: part of its evaluation is missing (preempted during eval), running it now")
         evaluate(step, only_missing=True)
+    if args.eval_at_start and step == 0 and not args.resume_from:
+        evaluate(0)
+        llm.sleep()
     chunk = step // args.steps_per_chunk
     while step < args.steps:
         t_chunk = time.time()
