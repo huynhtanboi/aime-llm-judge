@@ -132,6 +132,9 @@ fi
 echo "inputs ready $(date -u +%FT%TZ)"; nvidia-smi -L || true
 PY=/tmp/vllm_env/bin/python
 export NCCL_DEBUG=WARN
+# NCCL communicator buffers: with the default channel count on an NVSwitch node one communicator took ~8 GiB per GPU
+# (a100-smoke2, 12/2), which does not fit beside vLLM on 40 GB A100s. 8 channels x 2 MiB buffers is ample for one node.
+export NCCL_MAX_NCHANNELS=${NCCL_MAX_NCHANNELS:-8} NCCL_BUFFSIZE=${NCCL_BUFFSIZE:-2097152}
 set +e
 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True OMP_NUM_THREADS=8 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1 \
   $PY -m torch.distributed.run --standalone --nproc_per_node "$NG" rl/train_onpolicy.py --model "$W/models/$MODEL" \

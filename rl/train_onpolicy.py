@@ -432,6 +432,8 @@ def main():
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--chunk", type=int, default=1024, help="tokens per LM-head chunk")
     ap.add_argument("--gpu-mem", type=float, default=0.45, help="vLLM share of each GPU")
+    ap.add_argument("--max-num-seqs", type=int, default=256, help="vLLM max concurrent sequences per rank (the linear-attention "
+                    "state cache and the CUDA-graph batch sizes scale with it; 64 is plenty for 16 rollouts per rank)")
     ap.add_argument("--cpu-offload", action="store_true", help="FSDP keeps parameters, gradients and optimizer state in CPU RAM "
                     "(A100 40 GB: the fp32 shards + Adam state, 18 GB/rank, do not fit beside vLLM); the step runs on the CPU")
     ap.add_argument("--vllm-sleep", action="store_true", help="put vLLM to sleep (weights + KV cache released) while training "
@@ -501,11 +503,15 @@ def main():
     start_model = args.resume_from or args.model
     tok = AutoTokenizer.from_pretrained(args.model)
 
+    free_gib("after CUDA init")
+    dist.all_reduce(torch.ones(1, device=dev)); torch.cuda.synchronize(); dist.barrier()   # default-group NCCL communicator
+    free_gib("after the default NCCL communicator")
+
     def start_vllm():
         t0 = time.time()
         eng = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
                          gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False,
-                         enable_sleep_mode=args.vllm_sleep), args.vllm_sleep)
+                         enable_sleep_mode=args.vllm_sleep, max_num_seqs=args.max_num_seqs), args.vllm_sleep)
         log(rank, f"vLLM up in {time.time() - t0:.0f}s"); free_gib("after vLLM start")
         return eng
 
@@ -536,8 +542,7 @@ def main():
         # mesh group: on 40 GB A100s the first all_gather after generation ran out of memory because vLLM had already sized
         # its KV cache from the free memory (a100-smoke1, 12/2).
         mesh = next(p for p in policy.parameters() if hasattr(p, "device_mesh")).device_mesh
-        for g in (None, mesh.get_group()):
-            dist.all_reduce(torch.ones(1, device=dev), group=g)
+        dist.all_reduce(torch.ones(1, device=dev), group=mesh.get_group())
         torch.cuda.synchronize(); dist.barrier()
         ref = None
         if args.kl > 0:
@@ -567,7 +572,6 @@ def main():
         llm = start_vllm()
     else:
         # vLLM first (it measures free memory at startup), then the FSDP shards beside it on the GPU
-        dist.all_reduce(torch.ones(1, device=dev)); dist.barrier()
         llm = start_vllm()
         policy, tied, opt, ref = build_fsdp()
 
