@@ -27,6 +27,14 @@
    "path": "rl/data/splits/legacy_eval_v1.jsonl",
    "n": 180,
    "sha256": "cb64c5e0f1c84ce772dabdcd624704da420b924597816a38d123b5c13710c038"
+  },
+  "confirm_test_v1": {
+   "path": "rl/data/splits/confirm_test_v1.jsonl",
+   "n": 76,
+   "sha256": "44599b9502532ddefc91b6e52729d3db8911b04490be407154c57bc5ca10b922",
+   "source": "MathArena hmmt_feb_2025, hmmt_nov_2025, hmmt_feb_2026, brumo_2025, cmimc_2025, smt_2025 (HF, cc-by-nc-sa-4.0), problems whose answer is an integer in 0-999 (same answer format as the AIME prompt)",
+   "dedup": "closest 5-gram Jaccard to any train/legacy_eval problem = 0.20 (hmmt_feb_2026-03 vs 2017-II-06, different problems)",
+   "status": "SEALED: not to be evaluated before the protocol freeze (PLAN_N 14.3); candidate list may be extended with older HMMT integer-answer problems before sealing"
   }
  },
  "dev_per_year": {
@@ -76,6 +84,7 @@
  "notes": [
   "train/dev are the only pools used for training and configuration choices in the N-series",
   "legacy_eval = the 180 held-out AIME problems (2018-2020, 2024-2026) used by sections 6-9; descriptive bridge only",
-  "confirm_test is NOT built here: it must come from a non-AIME source (all AIME years are in these pools)"
+  "confirm_test is NOT built here: it must come from a non-AIME source (all AIME years are in these pools)",
+  "confirm_test_v1 (76 problems) built 2026-12-02 from 2025-2026 MathArena contests; sealed"
  ]
 }
