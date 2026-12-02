@@ -38,6 +38,7 @@ os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 import argparse  # noqa: E402
+import gc  # noqa: E402
 import datetime  # noqa: E402
 import gzip  # noqa: E402
 import json  # noqa: E402
@@ -502,7 +503,8 @@ def main():
 
     def free_gib(tag):
         f, t = torch.cuda.mem_get_info(dev)
-        log(rank, f"[mem] {tag}: {f / 2**30:.1f} GiB free of {t / 2**30:.1f} (torch allocated {torch.cuda.memory_allocated() / 2**30:.1f})")
+        log(rank, f"[mem] {tag}: {f / 2**30:.1f} GiB free of {t / 2**30:.1f} (torch allocated "
+                  f"{torch.cuda.memory_allocated() / 2**30:.1f}, reserved {torch.cuda.memory_reserved() / 2**30:.1f})")
 
     from transformers import AutoTokenizer
     from vllm import LLM
@@ -570,6 +572,8 @@ def main():
         log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload}, "
                   f"kl ref {ref is not None})")
         free_gib("after FSDP + NCCL warm-up")
+        gc.collect(); torch.cuda.empty_cache()        # fully_shard stages the fp32 parameters through the GPU: ~8 GiB stays cached
+        free_gib("after empty_cache")
         return policy, tied, opt, ref
 
     if args.cpu_offload:
