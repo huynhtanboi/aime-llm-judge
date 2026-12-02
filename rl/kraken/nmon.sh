@@ -13,20 +13,9 @@ RUNS=("$@")
 date -u
 for r in "${RUNS[@]}"; do
   job=louislzh-aime-op-$r
-  aws s3 cp "$E/train/$job/metrics.jsonl" - 2>/dev/null | python3 -c '
-import sys, json
-rows = [json.loads(l) for l in sys.stdin if l.strip()]
-if not rows:
-    print("'"$r"': no metrics yet"); sys.exit()
-r = rows[-1]; n = len(rows)
-g = lambda k, d=0: r.get(k, d)
-sg = sum(x.get("sec_gen", 0) for x in rows) / n; sj = sum(x.get("sec_judge", 0) for x in rows) / n; st = sum(x.get("sec_train", 0) for x in rows) / n
-print(f"'"$r"': step {g(\"step\")} | acc {g(\"batch_acc\")} reward {g(\"mean_reward\")} ent {round(g(\"entropy\"),3)} kl_old {round(g(\"kl_old\"),4)} kl_ref {round(g(\"kl_ref\"),4)} gn {round(g(\"grad_norm\"),3)} peak {g(\"peak_gib\")}G"
-      f" | groups pg {g(\"pg_active_groups\",\"-\")} masked {g(\"n_masked_groups\",\"-\")} shuf {g(\"shuffleable_groups\",\"-\")}/{g(\"labels_changed\",\"-\")}"
-      f" | GC/SC/IC {g(\"n_GC\",\"-\")}/{g(\"n_SC\",\"-\")}/{g(\"n_IC\",\"-\")} | mean sec gen/judge/train {sg:.0f}/{sj:.0f}/{st:.0f}")
-'
+  aws s3 cp "$E/train/$job/metrics.jsonl" - 2>/dev/null | python3 rl/nmon_row.py "$r"
   hb=$(aws s3 ls "$E/runs/$job/hb/" 2>/dev/null | sort | tail -1 | awk '{print $1" "$2}')
   echo "    hb $hb  $(aws s3 ls "$E/runs/$job/" 2>/dev/null | grep -o 'DONE')  evals: $(aws s3 ls "$E/train/$job/eval32/" 2>/dev/null | awk '{print $2}' | tr -d / | tr '\n' ' ')"
 done
 echo "--- $PFX pending: $(for t in $(aws s3 ls "$E/judge_claims/$PFX/" 2>/dev/null | awk '{print $2}' | tr -d /); do n=$(aws s3 ls "$E/judge_claims/$PFX/$t/" | grep -c '\.done'); [ "$n" -lt "${JUDGE_SHARDS:-8}" ] && echo -n "${t#louislzh-aime-op-}=$n "; done)"
-echo "--- jobs:"; kraken jobs list -p obsidian -r louislzh -n 80 2>&1 | grep -v "^Job Name" | awk '{printf "%s %s\n",$1,$2}' | grep -E "op-n-|jqn" | sed 's/louislzh-aime-//' | sort | awk '{a[$2]=a[$2]" "$1} END{for(k in a) print "  "k":"a[k]}'
+echo "--- jobs:"; kraken jobs list -p obsidian -r louislzh -n 150 2>&1 | grep -v "^Job Name" | awk '{printf "%s %s\n",$1,$2}' | grep -E "op-n-|jqn" | sed 's/louislzh-aime-//' | sort | awk '{a[$2]=a[$2]" "$1} END{for(k in a) print "  "k":"a[k]}'
