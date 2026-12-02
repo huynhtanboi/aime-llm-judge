@@ -54,8 +54,8 @@ sys.path.insert(0, HERE)
 from common import answer_ok, build_messages, ENABLE_THINKING, extract_answer_strict, load_problems_jsonl  # noqa: E402
 from train_grpo import assign_to_ranks, build_policy, checkpoint_name, log, write_hf_checkpoint  # noqa: E402
 
-RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen", "partial")
-JUDGED = ("clean", "flawed", "clean_pen", "partial")
+RULES = ("answer", "random", "finish", "clean", "flawed", "clean_pen", "partial", "gate")
+JUDGED = ("clean", "flawed", "clean_pen", "partial", "gate")
 # partial credit (user 11/15): correct -> 1 - alpha * W[first error]; wrong with a final answer -> beta * (1 - W[first error]);
 # no final answer (truncated / nothing extracted) -> 0. W: severity of the first error type (C0 = no error = 0).
 DEFAULT_W = {"C0": 0.0, "E1": 1.0, "E2": 0.8, "E3": 0.7, "E4": 0.5, "E5": 0.4, "E6": 0.2, "NOVEL": 0.5}
@@ -91,8 +91,33 @@ def first_error(s):
     return min(errs, key=lambda e: (e.get("start_step") if isinstance(e.get("start_step"), int) else 10 ** 9))["type"]
 
 
-def rewards_for(rule, samples, rng, alpha=0.2, beta=0.2, W=DEFAULT_W):
+def shuffle_gate(samples, rng):
+    """H-pi (PLAN_N 7.1): uniformly permute the judge verdicts among the correct rollouts of ONE group that have a verdict;
+    wrong rollouts are untouched. The true verdict is kept in process_ok_true and the donor's sample_idx in label_src.
+    Returns (shuffleable, n_changed): shuffleable = the correct subset has >= 2 rollouts and both GC and SC, i.e. the
+    permutation can actually break the trajectory-label correspondence; n_changed = rollouts whose label changed."""
+    idx = [i for i, s in enumerate(samples) if s["answer_ok"] and s.get("process_ok") is not None]
+    labs = [bool(samples[i]["process_ok"]) for i in idx]
+    perm = list(range(len(idx)))
+    rng.shuffle(perm)
+    for j, i in enumerate(idx):
+        samples[i]["process_ok_true"] = labs[j]
+        samples[i]["process_ok"] = labs[perm[j]]
+        samples[i]["label_src"] = samples[idx[perm[j]]]["sample_idx"]
+    shuffleable = len(idx) >= 2 and 0 < sum(labs) < len(labs)
+    return shuffleable, sum(labs[perm[j]] != labs[j] for j in range(len(idx)))
+
+
+def rewards_for(rule, samples, rng, alpha=0.2, beta=0.2, W=DEFAULT_W, sc_reward=0.0):
     """Returns a list of float rewards or None (excluded) per sample."""
+    if rule == "gate":
+        # PLAN_N 7.1 / 8.1: GC 1, SC c (--sc-reward; c=0 is H, c=1 is O with judging), IC 0 (wrong or no answer).
+        # A correct rollout without a verdict (judge failure) is None: the caller masks its whole group (PLAN_N 4.4).
+        out = []
+        for s in samples:
+            lab = label_of(s)
+            out.append(1.0 if lab == "GC" else sc_reward if lab == "SC" else 0.0 if lab == "IC" else None)
+        return out
     if rule == "answer":
         return [1.0 if s["answer_ok"] else 0.0 for s in samples]
     if rule == "finish":
@@ -388,6 +413,17 @@ def main():
                          "token mean, i.e. no per-response length normalisation)")
     ap.add_argument("--judge-all", action="store_true", help="judge every group (not only mixed ones): all-correct groups "
                     "then get a process signal; the partial rule also judges wrong rollouts with a final answer")
+    ap.add_argument("--sc-reward", type=float, default=0.0, help="gate: reward of a correct but flawed rollout (c); GC 1, IC 0")
+    ap.add_argument("--shuffle-gate", action="store_true", help="gate: H-pi control -- permute the verdicts uniformly among "
+                    "each group's correct rollouts before the reward (PLAN_N 7.1)")
+    ap.add_argument("--unk-policy", choices=("exclude", "mask-group"), default=None,
+                    help="correct rollout without a judge verdict: exclude it from its group (legacy rules' behaviour) or "
+                    "loss-mask the whole group (default for gate, PLAN_N 4.4)")
+    ap.add_argument("--loss-denom", choices=("tokens", "fixed"), default="tokens",
+                    help="tokens: sum of token losses / tokens trained in the step (legacy); fixed: / (problems-per-step * "
+                    "group-size * max-tokens), the constant B*G*L_max of PLAN_N 4.2")
+    ap.add_argument("--kl", type=float, default=0.0, help="coefficient of the per-token k3 KL penalty to the INITIAL policy "
+                    "(exp(ref-logp) - (ref-logp) - 1, same denominator as the policy loss); 0 = no reference model")
     ap.add_argument("--alpha", type=float, default=0.2, help="partial: penalty scale for a flawed correct answer")
     ap.add_argument("--beta", type=float, default=0.2, help="partial: credit scale for a wrong answer (keep beta < 1 - alpha)")
     ap.add_argument("--weights", default=None, help="partial: first-error severities, e.g. 'E1:1,E2:0.8,E3:0.7,E4:0.5,E5:0.4,E6:0.2,NOVEL:0.5'")
@@ -405,7 +441,8 @@ def main():
     ap.add_argument("--upload", default=None, help="s3 prefix for metrics, eval shards, snapshots and checkpoints")
     ap.add_argument("--eval-every", type=int, default=100)
     ap.add_argument("--eval-n", type=int, default=32)
-    ap.add_argument("--eval-task", action="append", default=None, help="name=path (repeatable); default eval + eval18")
+    ap.add_argument("--eval-task", action="append", default=None, help="name=path[:n] (repeatable; n = rollouts per problem, "
+                    "default --eval-n); default eval + eval18")
     ap.add_argument("--eval-limit", type=int, default=None)
     ap.add_argument("--ckpt-every", type=int, default=25)
     ap.add_argument("--snapshot-every", type=int, default=25, help="save the chunk's rollouts every k steps (0 = never)")
@@ -436,6 +473,12 @@ def main():
         args.chunk_problems = args.sample_problems
     if args.start_step % args.steps_per_chunk:
         raise SystemExit("--start-step must be a multiple of --steps-per-chunk")
+    if args.unk_policy is None:
+        args.unk_policy = "mask-group" if args.rule == "gate" else "exclude"
+    if args.rule == "gate" and not args.judge_all:
+        raise SystemExit("--rule gate needs --judge-all: every correct rollout is judged (no mixed-group filtering, PLAN_N 4.4)")
+    if args.shuffle_gate and args.rule != "gate":
+        raise SystemExit("--shuffle-gate only applies to --rule gate")
 
     dist.init_process_group("nccl", timeout=datetime.timedelta(hours=6))
     rank, world = dist.get_rank(), dist.get_world_size()
@@ -496,19 +539,37 @@ def main():
         for g in (None, mesh.get_group()):
             dist.all_reduce(torch.ones(1, device=dev), group=g)
         torch.cuda.synchronize(); dist.barrier()
-        log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload})")
+        ref = None
+        if args.kl > 0:
+            # frozen copy of the INITIAL policy (args.model, never the resume checkpoint) for the KL penalty; bf16, no grads
+            ref, _ = build_policy(args.model, dev, args.chunk)
+            ref.to(torch.bfloat16); ref.eval(); ref.requires_grad_(False)
+            for layer in ref.text_model.layers:
+                if not args.cpu_offload:
+                    layer.to(dev)
+                fully_shard(layer, mp_policy=mp, **shard_kw)
+            for mod in (ref.text_model.embed_tokens, ref.text_model.norm, ref.text_model.rotary_emb, ref.lm_head):
+                if not args.cpu_offload:
+                    mod.to(dev)
+            if args.cpu_offload:
+                for mod in ref.modules():
+                    for n, b in list(mod.named_buffers(recurse=False)):
+                        mod._buffers[n] = b.to(dev)
+            fully_shard(ref, mp_policy=mp, **shard_kw)
+        log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload}, "
+                  f"kl ref {ref is not None})")
         free_gib("after FSDP + NCCL warm-up")
-        return policy, tied, opt
+        return policy, tied, opt, ref
 
     if args.cpu_offload:
         # the FSDP state lives in CPU RAM, so it goes first and vLLM then sizes its KV cache from what is really free
-        policy, tied, opt = build_fsdp()
+        policy, tied, opt, ref = build_fsdp()
         llm = start_vllm()
     else:
         # vLLM first (it measures free memory at startup), then the FSDP shards beside it on the GPU
         dist.all_reduce(torch.ones(1, device=dev)); dist.barrier()
         llm = start_vllm()
-        policy, tied, opt = build_fsdp()
+        policy, tied, opt, ref = build_fsdp()
 
     def clip_grads():
         """Global grad-norm clip. With CPU offload the sharded gradients are CPU tensors on a CUDA mesh, so the norm is
@@ -533,7 +594,12 @@ def main():
     eval_sets = []
     for spec in args.eval_task:
         name, path = spec.split("=", 1)
-        eval_sets.append((name, load_problems_jsonl(path)[: args.eval_limit]))
+        n_eval = args.eval_n
+        if ":" in path and path.rsplit(":", 1)[1].isdigit():
+            path, n_eval = path.rsplit(":", 1)[0], int(path.rsplit(":", 1)[1])
+        if n_eval % world:
+            raise SystemExit(f"eval task {name}: {n_eval} rollouts per problem is not a multiple of {world} ranks")
+        eval_sets.append((name, load_problems_jsonl(path)[: args.eval_limit], n_eval))
     chunks_per_epoch = len(problems) // args.chunk_problems
 
     def schedule(chunk):          # the same problems on every rank: deterministic in (seed, chunk)
@@ -544,17 +610,17 @@ def main():
 
     def evaluate(step, only_missing=False):
         t0 = time.time()
-        for name, probs in eval_sets:
+        for name, probs, n_eval in eval_sets:
             if only_missing and os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)):
                 continue          # finished before the preemption (11/13: flawed-s1c step 48 had eval but not eval18)
-            local = sample(llm, tok, probs, args.eval_n // world, args.max_tokens, seed=10_000 + rank)
+            local = sample(llm, tok, probs, n_eval // world, args.max_tokens, seed=10_000 + rank)
             recs = gather_samples(local, world)
             if rank == 0:
                 d = os.path.join(args.out, "eval32", f"step{step}")
                 write_shards(recs, d, name, world)
                 n = sum(len(r["samples"]) for r in recs); ok = sum(s["answer_ok"] for r in recs for s in r["samples"])
                 tr = sum(s["finish_reason"] == "length" for r in recs for s in r["samples"])
-                log(rank, f"[eval step {step} / {name}] {len(recs)} problems x {args.eval_n}: acc {ok / n:.3f}, "
+                log(rank, f"[eval step {step} / {name}] {len(recs)} problems x {n_eval}: acc {ok / n:.3f}, "
                           f"truncated {tr / n:.3f}, acc|finished {ok / max(1, n - tr):.3f}")
                 if args.upload:
                     s3cp(os.path.join(d, name), f"{args.upload}/eval32/step{step}/{name}", recursive=True)
@@ -589,7 +655,8 @@ def main():
     def snapshot(step, recs):
         if rank == 0:
             d = os.path.join(args.out, "train_rollouts", f"step{step}")
-            write_shards(recs, d, "train", world, extra_keys=("process_ok", "label", "reward"))
+            write_shards(recs, d, "train", world, extra_keys=("process_ok", "process_ok_true", "errors", "label", "label_true",
+                                                             "label_src", "reward", "adv", "gen_step", "masked"))
             if args.upload:
                 s3cp(os.path.join(d, "train"), f"{args.upload}/train_rollouts/step{step}/train", recursive=True)
         dist.barrier()
@@ -651,7 +718,7 @@ def main():
     idle_streak = 0
     step = args.start_step
     if (step and args.eval_every and step % args.eval_every == 0
-            and any(not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)) for name, _ in eval_sets)):
+            and any(not os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)) for name, _, _ in eval_sets)):
         log(rank, f"resumed at step {step}: part of its evaluation is missing (preempted during eval), running it now")
         evaluate(step, only_missing=True)
     chunk = step // args.steps_per_chunk
@@ -708,17 +775,36 @@ def main():
                 for ok, tag in ((True, "C"), (False, "I")):
                     for e in ("C0", "E1", "E2", "E3", "E4", "E5", "E6", "NOVEL"):
                         jstats[f"n_{tag}_{e}"] = sum(1 for o, x in fe if o == ok and x == e)
-        groups, n_all_ok, n_all_bad, n_novar = [], 0, 0, 0
+        groups, n_all_ok, n_all_bad, n_novar, n_masked, n_shuf, n_changed, n_kl_only = [], 0, 0, 0, 0, 0, 0, 0
         for rec in recs:
-            r = rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W)
+            if args.shuffle_gate:
+                for s_ in rec["samples"]:
+                    s_["label_true"] = label_of(s_)
+                ok_, ch_ = shuffle_gate(rec["samples"], random.Random(f"{args.seed}:{chunk}:{rec['id']}:shuffle"))
+                n_shuf += ok_; n_changed += ch_
+            r = rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W, args.sc_reward)
+            masked = args.unk_policy == "mask-group" and any(x is None for x in r)
             adv, sd = advantages(r, args.adv_norm)
+            if masked:
+                adv, sd = [None] * len(r), 0.0; n_masked += 1
             for s, rr, a in zip(rec["samples"], r, adv):
-                s["label"] = label_of(s) if judged else ("C" if s["answer_ok"] else "I"); s["reward"] = rr
+                s["label"] = label_of(s) if judged else ("C" if s["answer_ok"] else "I"); s["reward"] = rr; s["adv"] = a
+                s["gen_step"] = step; s["masked"] = masked
             if sd == 0:
                 n_all_ok += all(s["answer_ok"] for s in rec["samples"]); n_all_bad += not any(s["answer_ok"] for s in rec["samples"])
                 n_novar += 1
+                if args.kl > 0 and not masked:
+                    # zero policy-gradient signal, but the KL term still moves the parameters (PLAN_N 4.4): keep the group
+                    # with advantage 0 so its tokens enter the KL part of the loss
+                    for s in rec["samples"]:
+                        s["adv"] = 0.0
+                    groups.append({"rec": rec, "rewards": r, "adv": [0.0] * len(r), "pg": False}); n_kl_only += 1
                 continue
-            groups.append({"rec": rec, "rewards": r, "adv": adv})
+            groups.append({"rec": rec, "rewards": r, "adv": adv, "pg": True})
+        pg_groups = sum(g["pg"] for g in groups)
+        jstats.update({"n_masked_groups": n_masked, "pg_active_groups": pg_groups, "kl_only_groups": n_kl_only})
+        if args.shuffle_gate:
+            jstats.update({"shuffleable_groups": n_shuf, "labels_changed": n_changed})
         if args.snapshot_every and (step // args.snapshot_every) != ((step + args.steps_per_chunk) // args.snapshot_every):
             snapshot(step + args.steps_per_chunk, recs)
         if not groups:
@@ -751,8 +837,11 @@ def main():
                 n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
                 full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
                 total_tokens = sum(n_tok.values())
+                # PLAN_N 4.2: "fixed" divides by the constant B*G*L_max, so a step's gradient does not depend on how many
+                # tokens its rollouts happened to have; "tokens" (legacy, sections 6-8) is the mean over trained tokens
+                denom = total_tokens if args.loss_denom == "tokens" else args.problems_per_step * args.group_size * args.max_tokens
                 mine = assign_to_ranks(keys, world, full_len)[rank]
-                acc = torch.zeros(6, device=dev, dtype=torch.float64)   # loss, entropy, tokens, tokens adv>0, clipped, kl
+                acc = torch.zeros(7, device=dev, dtype=torch.float64)   # loss, entropy, tokens, tokens adv>0, clipped, kl_old, kl_ref
                 for key in mine:
                     dummy = key is None
                     k = min(keys, key=full_len) if dummy else key
@@ -760,6 +849,13 @@ def main():
                     ids = torch.tensor([g["rec"]["prompt_ids"] + s["response_ids"]], device=dev)
                     logp, ent = policy(ids, len(g["rec"]["prompt_ids"]))
                     adv = g["adv"][k[1]]
+                    kl_ref = torch.zeros((), device=dev)
+                    if ref is not None:
+                        with torch.no_grad():
+                            ref_lp, _ = ref(ids, len(g["rec"]["prompt_ids"]))
+                        d_ref = ref_lp.float() - logp.float()
+                        kl_ref_tok = torch.exp(d_ref) - d_ref - 1                  # k3 estimator, per token, >= 0
+                        kl_ref = kl_ref_tok.detach().sum().double()
                     if old is None:
                         ratio = torch.exp(logp - logp.detach())              # == 1: single on-policy update
                         tok_loss = -adv * ratio
@@ -772,13 +868,15 @@ def main():
                         tok_loss = torch.maximum(pg1, pg2)
                         with torch.no_grad():
                             clipped = (pg2 > pg1).sum().double(); d_ = o - logp.detach(); kl = (torch.exp(d_) - d_ - 1).sum().double()
-                    scale = 0.0 if dummy else world / total_tokens
+                    if ref is not None:
+                        tok_loss = tok_loss + args.kl * kl_ref_tok
+                    scale = 0.0 if dummy else world / denom
                     (tok_loss.sum() * scale).backward()
                     if not dummy:
                         with torch.no_grad():
                             n = float(logp.numel())
                             acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0,
-                                                 float(clipped), float(kl)], device=dev, dtype=torch.float64)
+                                                 float(clipped), float(kl), float(kl_ref)], device=dev, dtype=torch.float64)
                 gn = clip_grads()
                 peak_gib = torch.cuda.max_memory_allocated() / 2**30; torch.cuda.reset_peak_memory_stats()
                 opt.step(); opt.zero_grad(set_to_none=True)
@@ -792,7 +890,8 @@ def main():
                      "mean_reward": round(sum(r for gi in gidx for r in groups[gi]["rewards"] if r is not None) / max(1, len(keys)), 4),
                      "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
                      "pos_adv_token_frac": acc[3].item() / tok_total, "clip_frac": acc[4].item() / tok_total,
-                     "kl_old": acc[5].item() / tok_total, "grad_norm": float(gn), "peak_gib": round(peak_gib, 1), **jstats,
+                     "kl_old": acc[5].item() / tok_total, "kl_ref": acc[6].item() / tok_total, "grad_norm": float(gn),
+                     "peak_gib": round(peak_gib, 1), "loss_denom": denom, **jstats,
                      "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(time.time() - t0, 1)}
                 log(rank, json.dumps(m))
                 if rank == 0:
