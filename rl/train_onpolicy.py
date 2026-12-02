@@ -134,7 +134,54 @@ def advantages(rewards, norm="std"):
 # weight sync: FSDP -> HF-layout safetensors in RAM -> vLLM reload_weights
 # ---------------------------------------------------------------------------
 
-def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
+def full_param(p, dev):
+    """The unsharded parameter on `dev` (collective: every rank must call it for the same parameter). With FSDP CPU
+    offload the DTensor's local shard lives on the CPU while its mesh is CUDA, so the shard is moved to the GPU and
+    re-wrapped before the all-gather (DTensor.full_tensor on a CPU shard would try to all-gather over NCCL on CPU)."""
+    if not hasattr(p, "full_tensor"):
+        return p.data.to(dev)
+    local = p.to_local()
+    if local.device.type == "cpu":
+        from torch.distributed.tensor import DTensor
+        p = DTensor.from_local(local.to(dev, non_blocking=True), p.device_mesh, p.placements, shape=p.shape, stride=p.stride())
+    return p.full_tensor()
+
+
+class Engine:
+    """The in-process vLLM engine plus its sleep state. With --vllm-sleep the engine releases its weights and KV cache
+    (sleep level 2) while the policy trains or waits for the judge, so the whole GPU is available to the FSDP step, and
+    is woken up (weights re-allocated, then reloaded from the sync directory, then KV cache re-allocated) before the
+    next generation. Needed on 40 GB A100s, where vLLM's weights alone (17 GB) and the FSDP activations do not fit
+    side by side with a useful KV cache."""
+
+    def __init__(self, llm, sleep):
+        self.llm, self.sleep_enabled, self.asleep = llm, sleep, False
+
+    def sleep(self):
+        if self.sleep_enabled and not self.asleep:
+            self.llm.sleep(level=2); self.asleep = True
+            torch.cuda.empty_cache()
+
+    def wake(self, weights_dir=None):
+        """Wake up; `weights_dir` (HF layout) is loaded in place. Without it the weights are only re-allocated when
+        the engine was asleep, which is wrong -- so a sleeping engine must always be woken with a directory."""
+        if self.asleep:
+            torch.cuda.empty_cache()
+            self.llm.wake_up(tags=["weights"])
+            if weights_dir is None:
+                raise RuntimeError("vLLM was asleep (level 2 discards the weights) and no weights were given to reload")
+        if weights_dir is not None:
+            self.llm.collective_rpc("reload_weights", kwargs={"weights_path": weights_dir})
+        if self.asleep:
+            self.llm.wake_up(tags=["kv_cache"]); self.asleep = False
+
+    def generate(self, *a, **k):
+        if self.asleep:
+            raise RuntimeError("generate called while vLLM is asleep")
+        return self.llm.generate(*a, **k)
+
+
+def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step, dev):
     """Every rank all-gathers each parameter (FSDP2 DTensor -> full tensor), keeps a 1/world slice in bf16 on the CPU
     and writes it as one safetensors shard; rank 0 writes the index and copies config/tokenizer files; then every
     rank's vLLM engine reloads the directory in place."""
@@ -148,7 +195,7 @@ def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
     mine, index = {}, {}
     fname = f"lm-{rank:02d}-of-{world:02d}.safetensors"
     for i, (name, p) in enumerate(policy.named_parameters()):
-        full = p.full_tensor() if hasattr(p, "full_tensor") else p.data        # all ranks take part in the all-gather
+        full = full_param(p, dev)                                               # all ranks take part in the all-gather
         key = checkpoint_name(name)
         if i % world == rank and not (tied and key == "lm_head.weight"):
             mine[key] = full.detach().to(torch.bfloat16).cpu().contiguous()
@@ -169,7 +216,7 @@ def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step):
             if os.path.isfile(q) and not name.endswith((".safetensors", ".index.json")):
                 shutil.copy2(q, os.path.join(out, name))
     dist.barrier()
-    llm.collective_rpc("reload_weights", kwargs={"weights_path": out})
+    llm.wake(out)                                  # reload in place (and re-allocate first if the engine was asleep)
     dist.barrier()
     return time.time() - t0
 
@@ -189,7 +236,7 @@ def sample(llm, tok, problems, n, max_tokens, seed):
         prompts.append({"prompt_token_ids": ids}); prompt_ids.append(ids)
     params = [SamplingParams(n=n, temperature=1.0, top_p=1.0, top_k=0, max_tokens=max_tokens,
                              seed=seed * 1_000_003 + i, skip_special_tokens=True) for i in range(len(problems))]
-    outs = llm.generate(prompts, params, use_tqdm=False)
+    outs = llm.generate(prompts, params, use_tqdm=False)   # llm: Engine
     result = []
     for p, ids, out in zip(problems, prompt_ids, outs):
         samples = []
@@ -346,6 +393,10 @@ def main():
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--chunk", type=int, default=1024, help="tokens per LM-head chunk")
     ap.add_argument("--gpu-mem", type=float, default=0.45, help="vLLM share of each GPU")
+    ap.add_argument("--cpu-offload", action="store_true", help="FSDP keeps parameters, gradients and optimizer state in CPU RAM "
+                    "(A100 40 GB: the fp32 shards + Adam state, 18 GB/rank, do not fit beside vLLM); the step runs on the CPU")
+    ap.add_argument("--vllm-sleep", action="store_true", help="put vLLM to sleep (weights + KV cache released) while training "
+                    "or waiting for the judge, so --gpu-mem can be large (A100: 0.8) and the FSDP step still has the GPU")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
     ap.add_argument("--upload", default=None, help="s3 prefix for metrics, eval shards, snapshots and checkpoints")
@@ -400,8 +451,9 @@ def main():
     from vllm import LLM
     t0 = time.time()
     start_model = args.resume_from or args.model
-    llm = LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
-              gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False)
+    llm = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
+                     gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False,
+                     enable_sleep_mode=args.vllm_sleep), args.vllm_sleep)
     tok = AutoTokenizer.from_pretrained(args.model)
     log(rank, f"vLLM up in {time.time() - t0:.0f}s")
 
@@ -409,14 +461,44 @@ def main():
     t0 = time.time()
     policy, tied = build_policy(start_model, dev, args.chunk)
     mp = MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
+    shard_kw = {}
+    if args.cpu_offload:
+        from torch.distributed.fsdp import CPUOffloadPolicy
+        shard_kw["offload_policy"] = CPUOffloadPolicy()
     for layer in policy.text_model.layers:
-        layer.to(dev); fully_shard(layer, mp_policy=mp)
+        if not args.cpu_offload:
+            layer.to(dev)
+        fully_shard(layer, mp_policy=mp, **shard_kw)
     for mod in (policy.text_model.embed_tokens, policy.text_model.norm, policy.text_model.rotary_emb, policy.lm_head):
-        mod.to(dev)
-    fully_shard(policy, mp_policy=mp)
-    opt = torch.optim.AdamW([p for p in policy.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8)
-    log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}); GPU mem used "
+        if not args.cpu_offload:
+            mod.to(dev)
+    if args.cpu_offload:                             # offloaded parameters live on the CPU, but buffers (rotary inv_freq) must not
+        for mod in policy.modules():
+            for n, b in list(mod.named_buffers(recurse=False)):
+                mod._buffers[n] = b.to(dev)
+    fully_shard(policy, mp_policy=mp, **shard_kw)
+    opt = torch.optim.AdamW([p for p in policy.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8,
+                            foreach=True)
+    log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload}); GPU mem used "
               f"{torch.cuda.memory_allocated() / 2**30:.1f} GiB torch + vLLM")
+
+    def clip_grads():
+        """Global grad-norm clip. With CPU offload the sharded gradients are CPU tensors on a CUDA mesh, so the norm is
+        reduced by hand: the shards of one parameter are disjoint, so the squared norms add up across ranks."""
+        grads = [p.grad for p in policy.parameters() if p.grad is not None]
+        if not args.cpu_offload:
+            gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
+            return gn.full_tensor() if hasattr(gn, "full_tensor") else gn
+        locs = [g.to_local() if hasattr(g, "to_local") else g for g in grads]
+        sq = torch.zeros((), dtype=torch.float64)
+        for g in locs:
+            sq += g.double().pow(2).sum()
+        sq = sq.to(dev); dist.all_reduce(sq)
+        gn = sq.sqrt()
+        coef = (args.max_grad_norm / (gn + 1e-6)).clamp(max=1.0).item()
+        if coef < 1.0:
+            torch._foreach_mul_(locs, coef)
+        return gn
 
     problems = load_problems_jsonl(args.problems)
     problem_text = {p["id"]: p["problem"] for p in problems}
@@ -452,8 +534,12 @@ def main():
         log(rank, f"eval done in {(time.time() - t0) / 60:.1f} min")
 
     def save_ckpt(step):
-        from torch.distributed.checkpoint.state_dict import StateDictOptions, get_model_state_dict
-        sd = get_model_state_dict(policy, options=StateDictOptions(full_state_dict=True, cpu_offload=True))
+        sd = {}
+        for n_, p_ in policy.named_parameters():                 # collective all-gather, kept on rank 0 only
+            full = full_param(p_, dev)
+            if rank == 0:
+                sd[n_] = full.detach().cpu()
+            del full
         if rank == 0:
             trained = {checkpoint_name(n): t for n, t in sd.items()}
             if tied:
@@ -544,7 +630,7 @@ def main():
     while step < args.steps:
         t_chunk = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)
-        t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step) if step > args.start_step else 0.0
+        t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step, dev) if step > args.start_step else 0.0
         # 2. sample the chunk -- or, for judged rules, reload the chunk saved before a preemption so that the judge work
         #    already done for it (task <run>_c<chunk>, claims and verdicts) is reused instead of redone
         t0 = time.time()
@@ -559,6 +645,7 @@ def main():
         else:
             log(rank, f"chunk {chunk}: reloaded the {sum(len(r['samples']) for r in recs)} rollouts saved before the restart")
         t_gen = time.time() - t0
+        llm.sleep()                                   # GPU to the judge wait + FSDP step; sync_weights wakes it before the next generation
         n_roll = sum(len(rec["samples"]) for rec in recs)
         acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / n_roll
         trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / n_roll
@@ -660,8 +747,7 @@ def main():
                             n = float(logp.numel())
                             acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0,
                                                  float(clipped), float(kl)], device=dev, dtype=torch.float64)
-                gn = torch.nn.utils.clip_grad_norm_([p for p in policy.parameters() if p.grad is not None], args.max_grad_norm)
-                gn = gn.full_tensor() if hasattr(gn, "full_tensor") else gn
+                gn = clip_grads()
                 opt.step(); opt.zero_grad(set_to_none=True)
                 dist.all_reduce(acc)
                 tok_total = acc[2].item()
@@ -691,8 +777,9 @@ def main():
         if crossed(args.ckpt_every) or last:
             save_ckpt(step)
         if crossed(args.eval_every) or last:
-            sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step)
+            sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step, dev)
             evaluate(step)
+            llm.sleep()
         if stop_idle:
             break
     if rank == 0 and args.upload:
