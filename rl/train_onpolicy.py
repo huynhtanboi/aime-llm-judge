@@ -419,6 +419,10 @@ def main():
     ap.add_argument("--unk-policy", choices=("exclude", "mask-group"), default=None,
                     help="correct rollout without a judge verdict: exclude it from its group (legacy rules' behaviour) or "
                     "loss-mask the whole group (default for gate, PLAN_N 4.4)")
+    ap.add_argument("--minibatch", choices=("cycle", "fixed"), default="cycle",
+                    help="several steps per chunk: cycle = shuffled usable groups, wrapping around when the chunk is short "
+                    "(legacy, sections 7-8: ~2x reuse with mixed-group judging); fixed = step j trains the chunk's problems "
+                    "[j*B, (j+1)*B) exactly once each, B = --problems-per-step (PLAN_N 10.1 Block)")
     ap.add_argument("--loss-denom", choices=("tokens", "fixed"), default="tokens",
                     help="tokens: sum of token losses / tokens trained in the step (legacy); fixed: / (problems-per-step * "
                     "group-size * max-tokens), the constant B*G*L_max of PLAN_N 4.2")
@@ -780,7 +784,7 @@ def main():
                     for e in ("C0", "E1", "E2", "E3", "E4", "E5", "E6", "NOVEL"):
                         jstats[f"n_{tag}_{e}"] = sum(1 for o, x in fe if o == ok and x == e)
         groups, n_all_ok, n_all_bad, n_novar, n_masked, n_shuf, n_changed, n_kl_only = [], 0, 0, 0, 0, 0, 0, 0
-        for rec in recs:
+        for rec_pos, rec in enumerate(recs):
             if args.shuffle_gate:
                 for s_ in rec["samples"]:
                     s_["label_true"] = label_of(s_)
@@ -802,9 +806,9 @@ def main():
                     # with advantage 0 so its tokens enter the KL part of the loss
                     for s in rec["samples"]:
                         s["adv"] = 0.0
-                    groups.append({"rec": rec, "rewards": r, "adv": [0.0] * len(r), "pg": False}); n_kl_only += 1
+                    groups.append({"rec": rec, "rewards": r, "adv": [0.0] * len(r), "pg": False, "pos": rec_pos}); n_kl_only += 1
                 continue
-            groups.append({"rec": rec, "rewards": r, "adv": adv, "pg": True})
+            groups.append({"rec": rec, "rewards": r, "adv": adv, "pg": True, "pos": rec_pos})
         pg_groups = sum(g["pg"] for g in groups)
         jstats.update({"n_masked_groups": n_masked, "pg_active_groups": pg_groups, "kl_only_groups": n_kl_only})
         if args.shuffle_gate:
@@ -833,11 +837,28 @@ def main():
             per_step = max(1, min(args.problems_per_step, len(groups)))
             for j in range(args.steps_per_chunk):
                 t0 = time.time()
-                gidx = [order[(j * per_step + i) % len(order)] for i in range(per_step)]   # cycles if the chunk is short
+                if args.minibatch == "fixed":
+                    B = args.problems_per_step
+                    gidx = [gi for gi, g in enumerate(groups) if j * B <= g["pos"] < (j + 1) * B]   # each rollout used once
+                else:
+                    gidx = [order[(j * per_step + i) % len(order)] for i in range(per_step)]   # cycles if the chunk is short
                 lr = args.lr * min(1.0, (step + 1) / args.warmup_steps) if args.warmup_steps else args.lr
                 for pg in opt.param_groups:
                     pg["lr"] = lr
                 keys = [(gi, si) for gi in gidx for si in range(len(groups[gi]["rec"]["samples"])) if groups[gi]["adv"][si] is not None]
+                if not keys:
+                    # a fixed minibatch whose groups all have zero signal: no gradient at all, so no optimizer step (PLAN_N 4.4)
+                    step += 1
+                    m = {"step": step, "chunk": chunk, "lr": lr, "rule": args.rule, "sampled_problems": len(recs),
+                         "usable_groups": len(groups), "groups": 0, "rollouts": 0, "tokens": 0, "all_correct": n_all_ok,
+                         "all_wrong": n_all_bad, "batch_acc": round(acc_batch, 4), "batch_trunc": round(trunc_batch, 4),
+                         "pg_active": False, "kl_active": False, **jstats, "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1),
+                         "sec_train": round(time.time() - t0, 1)}
+                    log(rank, json.dumps(m))
+                    if rank == 0:
+                        with open(metrics_path, "a") as f:
+                            f.write(json.dumps(m) + "\n")
+                    continue
                 n_tok = {k: len(groups[k[0]]["rec"]["samples"][k[1]]["response_ids"]) for k in keys}
                 full_len = lambda k: len(groups[k[0]]["rec"]["prompt_ids"]) + n_tok[k]   # noqa: E731
                 total_tokens = sum(n_tok.values())
@@ -895,7 +916,8 @@ def main():
                      "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
                      "pos_adv_token_frac": acc[3].item() / tok_total, "clip_frac": acc[4].item() / tok_total,
                      "kl_old": acc[5].item() / tok_total, "kl_ref": acc[6].item() / tok_total, "grad_norm": float(gn),
-                     "peak_gib": round(peak_gib, 1), "loss_denom": denom, **jstats,
+                     "peak_gib": round(peak_gib, 1), "loss_denom": denom,
+                     "pg_active": any(groups[gi]["pg"] for gi in gidx), "kl_active": ref is not None, **jstats,
                      "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(time.time() - t0, 1)}
                 log(rank, json.dumps(m))
                 if rank == 0:
