@@ -109,9 +109,23 @@ Hπ 的实现（`shuffle_gate`）：对一个组里**答对且有判定**的轨�
 
 `~/latent-forecast/latentpredict/bin/python -m pytest -q rl/tests/`：19 项通过（12/2），其中 `test_protocol.py` 11 项对应 PLAN_N §5.2 的奖励映射、删除/置零、组内中心化、Shuffle、置乱随机性、loss 分母、首错/无答案。**未覆盖**：概率比（需要 GPU 上的模型，放到 pilot 的日志里查 `kl_old`、`clip_frac`）、token mask（同上）、首错切点（N07 范围）、数据边界（`make_splits.py` 自检断言）、解析与缓存（判官缓存键目前不含 prompt/taxonomy 版本——待办）。
 
+## 5b. A100 移植（12/2，`a100-smoke1`–`smoke4`）
+
+p4d 节点 = 8 × A100 40 GB。旧 trainer 按 H200 141 GB 设计（vLLM 权重 16.8 GiB + FSDP fp32 参数/梯度/Adam 18 GiB/卡 + 激活），放不进。改动与实测：
+
+| 问题 | 处置 | 实测 |
+|---|---|---|
+| FSDP 状态 18 GiB/卡 | `--cpu-offload`：参数/梯度/Adam 放 CPU 内存（pinned），更新在 CPU 上做 | 训练时 GPU 峰值 15–17 GiB（都是激活） |
+| vLLM 权重 + KV 与训练激活不能并存 | `--vllm-sleep`：采样后 sleep level 2（释放权重+KV），下一轮 sync 时唤醒并重载 | sleep 释放 29.3 GiB；唤醒+重载 26 s；重载 16.68 GiB = 全量 |
+| NCCL 通信器默认通道数下占 ~8 GiB/卡 | pod 里 `NCCL_MAX_NCHANNELS=8 NCCL_BUFFSIZE=2M` | 0.4 GiB |
+| `fully_shard` 过后缓存分配器留着 8 GiB | 建完 FSDP 后 `empty_cache()` | 38.7 GiB 空闲再启 vLLM |
+| vLLM 预算 | `--gpu-mem 0.85 --max-num-seqs 64` | KV 12.1 GiB = 33.6 万 token，最长长度下并发 18.8；采样时仍有 5 GiB 余量 |
+
+smoke4（answer 规则、8 题 × 16、2 轮）各段用时：vLLM 启动 185 s；一轮生成 128 份（16k 上限）189–239 s；一步训练 58 s（第一步 239 s 含初始化）；sync 26 s；4 题 × 8 的评测 65–160 s；checkpoint 正常，权重相对基座确有变化（bf16 存盘，变化量 ~1e-6，与 lr 2e-7/4e-7 两步一致）。**A100 上 O 规则一轮约 5 分钟，144 轮约 12 小时**；H 另加判官等待。
+
 ## 6. 还没做完的（阻止 G0 的打 ★）
 
-- ★ A100 上的 trainer 冒烟测试通过（12/2 进行中：smoke1 NCCL 初始化内存不足；smoke2 发现 NCCL 通信器占 ~8 GiB/卡、vLLM 建图时内存不足；smoke3 限制 NCCL 通道后重试）。
+- ~~A100 冒烟~~ 通过（§5b）。
 - ★ pilot：lr ∈ {1e-6, 2e-6} × KL ∈ {0, 0.01}，O/H 各 1 种子 48 轮，共 8 条（PLAN_N §10.4）；H 用当前判官 prompt。
 - ★ 判官 prompt 冻结（N01）后记录 `judge_prompt_sha256`、`taxonomy_version`、`annotation_policy_version` 到 run 的 `TRAIN_INFO.json`。
 - confirm_test 来源选定、去重、冻结；非整数答案解析器。
