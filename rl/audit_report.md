@@ -1,0 +1,121 @@
+# N00 审计报告（PLAN_N §5）
+
+状态：**进行中**，2026-12-02 起。对照文件：`rl/PLAN_N.md`（v1.0，逐字冻结）。本文只记录从代码、数据和运行日志里查到的事实，以及新协议相对旧实现改了什么。每条带"待办"的都是还没做完的。
+
+## 1. 审计的对象
+
+| 对象 | 位置 | 说明 |
+|---|---|---|
+| 第 6 节逐步训练代码 | `rl/train_grpo.py` | 离线 rollout → 判 → 训练的旧流程 |
+| 第 7–8 节在线训练代码 | `rl/train_onpolicy.py`（提交 `0a25453` 之前的版本） | 分批调度、clean/flawed/clean_pen/partial |
+| 第 7–8 节运行参数 | `rl/kraken/judged_tick.sh` 的 `COMMON`、各 run 的 `TRAIN_INFO.json` | `--chunk-problems 96 --steps-per-chunk 12 --group-size 16 --steps 144 --eval-every 48`，lr 2e-6 |
+| 第 7–8 节逐步日志 | S3 `aime/train/<job>/metrics.jsonl` | 每步 usable_groups、clip_frac、kl_old、sec_* |
+| 判官 prompt | `judge.py` 的 `JUDGE_SYSTEM_PROMPT` | sha256 前 16 位 `649878b3796d89d4`，16,692 字符 |
+| 评测判定抽样 | `rl/make_judge_tasks.py eval` | 第 6–9 节的过程质量用哪 8 份 |
+| 联合正确率估计 | `rl/clean_accuracy.py` | 第 7–9 节"真对率"的算法 |
+| 数据 | `rl/data/train_pool.jsonl`（812）、`data/problems/aime_{2018_2020,2024_2026}.jsonl`（180） | |
+
+## 2. 查清的历史问题（PLAN_N §5.1）
+
+### 2.1 第 7 节"每批 96 题、更新 12 次"到底是什么
+
+代码（旧 `train_onpolicy.py` 第 620–630 行）：每批 96 题 × 16 份先全部生成，判完后把**有可用信号的组**（第 7 节只判"答案有对有错"的组，所以可用组 = 混合组）随机打乱成一个序列，然后做 12 步，每步取序列里接下来的 8 个组，**取到末尾就从头循环**（`order[(j*8+i) % len(order)]`）。旧 logprob 在每批开头算一次，12 步都用它做 PPO 比值和 0.2 截断。
+
+实测（S3 日志）：
+
+| run | 每批可用组 | 12 步 × 8 组 = 96 个槽位 | 平均每条轨迹被训练的次数 |
+|---|---|---|---|
+| j-cpen-s1c（第 7 节，只判混合组） | 47–51，均值 49 | 96 | **≈ 2.0** |
+| j-answer-s1c（第 7 节） | 34–54，均值 46.5 | 96 | **≈ 2.1** |
+| d-cpen-s0（第 8 节，`--judge-all`） | 81–89 | 96 | ≈ 1.1 |
+
+结论：第 7 节既不是"12 个不重叠 minibatch"，也不是"每批复用 12 次"，而是**每条轨迹平均训练约 2 次、behavior policy 滞后最多 11 步**。clip_frac 约 1.4%，kl_old（相对批开头策略，每 token）0.002–0.008。第 8 节接近 1.1 次。PLAN_N §10.1 的 Block 定义（12 个不重叠 8 题 minibatch、每条用 1 次）在旧代码里没有实现过；新代码加了 `--minibatch fixed` 实现它（见 §4）。如果要复现旧行为，用 `--minibatch cycle`（默认）并只判混合组，即 PLAN_N 说的 `Legacy-reuse`。
+
+### 2.2 "只奖 GC"是删除还是置零
+
+`rewards_for`：`clean` 规则把 SC 的 reward 设为 `None`，`advantages` 在算组均值时**跳过 None**，训练时也跳过。所以是**删除**：SC 既不进 loss，也不进组内均值。`flawed` 对 GC 同样是删除。`clean_pen` 是置零（SC 的 reward 0，参与均值）。单元测试 `test_deletion_changes_eligible_set_zeroing_keeps_it` 固定了这两种语义。
+
+固定数据阶段（第 6 节）各条件的负样本数和组大小：待办，需要翻 `train_grpo.py` 的样本筛选和当时的 rollout 文件。
+
+### 2.3 loss 分母
+
+旧代码每步：`scale = world / total_tokens`，`total_tokens` 是这一步所有被训练轨迹的回答 token 总数（跨 8 卡）。FSDP 对梯度做跨卡平均，乘 `world` 抵消，所以旧 loss = **这一步实际训练 token 的平均 token loss**，即 PLAN_N 说的 actual-token normalization，不是 Dr. GRPO 的固定常数。第 6 节 `train_grpo.py` 同样（第 382 行）。第 8 节 `--adv-norm none` 只去掉了 advantage 的除标准差，分母没变。
+
+### 2.4 哪些轨迹进了评审
+
+- 第 7 节：只有"答案有对有错"的组里**答对的**轨迹送判；全对组不判（组内没有信号）、全错组不判。
+- 第 8 节（`--judge-all`）：所有组的答对轨迹，partial 规则还加上有最终答案的答错轨迹。
+- 评测（6–9 节的过程质量、真对率）：每题取 `sample_idx` 最小的前 8 份答对的（`make_judge_tasks.py eval --per-problem 8`）。`sample_idx` 是 vLLM 的第 n 个采样编号，和内容无关，所以这实际上是随机样本，但没有显式随机种子。新代码加了 `--select random --seed`（PLAN_N §2.4）。
+- 真对率（联合正确率 J）的算法：`clean_accuracy.py` 对每题算 `c(q)/n × v(q)/m(q)` 再对题平均，和 PLAN_N §2.4 的公式一致。差别：一题的判定全部失败时旧脚本退回全局干净比例，PLAN_N 要求报上下界——分析脚本待改。
+
+### 2.5 其他固定下来的实现事实
+
+| 项目 | 第 7–8 节实际值 | 来源 |
+|---|---|---|
+| 优化器 | AdamW，lr 2e-6，β (0.9, 0.999)，ε 1e-8，**weight decay 0.01（torch 默认，代码没显式设）**；第 6 节显式 0.0 | `train_onpolicy.py` / `train_grpo.py` |
+| 学习率调度 | 前 10 步线性 warmup，之后恒定 | `--warmup-steps 10` |
+| 梯度裁剪 | 全局 L2 范数 1.0 | `--max-grad-norm 1.0` |
+| PPO clip | 0.2（只在一批多步时起作用） | `--clip 0.2` |
+| 精度 | fp32 主权重，bf16 前向/反向，fp32 梯度归约；梯度检查点 | `MixedPrecisionPolicy` |
+| token mask | 每条轨迹单独前向（batch 1，无 padding）；只对回答 token 算 loss（`targets = ids[n_prompt:]`）；EOS 在内；截断的轨迹按生成到的 token 训练 | `Policy.forward` |
+| 解码 | temperature 1.0，top_p 1.0，top_k 关，最长 16,384 token，上下文 17,920；非 thinking 模式 | `sample()`、`common.py` |
+| 提示词 | `PROMPT_V1`：要求 "Step k: ..." 分步、整数答案、末行 "ANSWER: <整数>" | `common.py` |
+| 答案核验 | 取末行 `ANSWER:` 后的整数；截断一律算错；只支持 0–999 整数 | `extract_answer_strict`、`answer_ok` |
+| 零信号 | 组内 reward 无方差 → 整组不训练；一步没有任何可用组 → 不更新；连续 20 步没有 → 停止 | `advantages`、`--stop-after-idle` |
+| 判官失败 | 该轨迹标 UNK，`clean_pen` 下作 None **从组里剔除**（不是当 SC）；判官 worker 对截断输出换种子重判最多 2 次 | `label_of`、`judge_vllm.py --trunc-retries 2` |
+| 判官 taxonomy | prompt 里是新版 E1–E6（E5 = 必要论证缺失，E6 = 算术/符号执行错误） | `judge.py` |
+
+### 2.6 PLAN_N §5.2 的数值检查
+
+`rl/tests/test_protocol.py::test_plan_sanity_numbers`：reward [1,1,0.91,0.91,0,0] 均值 0.6367，SC 的中心化 advantage +0.2733；Hard 的 [1,1,0,0,0,0] 中 SC 为 −0.3333。通过。
+
+## 3. 数据冻结（PLAN_N §3）
+
+`rl/make_splits.py`，种子 20261202，产出 `rl/data/splits/`：
+
+| 文件 | 题数 | sha256（前 16 位） |
+|---|---|---|
+| `train_v1.jsonl` | 716 | 见 `split_manifest_v1.json` |
+| `dev_v1.jsonl` | 96（按年份分层抽样） | 同上 |
+| `legacy_eval_v1.jsonl` | 180（2018–2020、2024–2026） | 同上 |
+
+- 题目族：按 `年-场-号` 一题一族；对 992 题两两做归一化文本的 5-gram Jaccard，**没有 ≥ 0.6 的近重复对**；最接近的一对 0.36（2017-II-06 与 2025-II-02）是两道不同的题，只共享"Find the sum of all positive integers n such that"这类套话。没有题目族跨 train / dev / legacy_eval。
+- 训练池里的 812 题覆盖 1983–2017 和 2021–2023 全部 AIME；留出的 180 题是 2018–2020、2024–2026。**所有 AIME 年份都已被用过**，confirm_test 必须来自非 AIME 来源（用户 12/2 同意）。候选：HMMT 2025 二月赛、AMC 12 2024–2025、OlympiadBench 的整数答案题；MATH-500 需先和训练池做文本去重（MATH 本身收录了 AIME 题）。待办。
+- `train_pool_dropped.jsonl` 里 121 题：104 题因年份留出、16 题缺图、1 题非整数答案。缺图题没有人工判断"文本是否自足"，按 PLAN_N §3.3 应补做；对本轮实验它们不在任何池里，不影响结果。
+
+## 4. 新协议相对旧实现的改动（config diff）
+
+| 项目 | 第 7–8 节 | process_feedback_v1（`rl/kraken/submit_n.sh`） | 代码 |
+|---|---|---|---|
+| 每轮 | 96 题 × 16，判完后 12 步，每步 8 组，循环取 → 每条约训 2 次 | Fresh：8 题 × 16，判完后 1 步；Block：96 × 16，12 个不重叠的 8 题 minibatch，每条 1 次 | `--chunk-problems/--steps-per-chunk`、`--minibatch fixed` |
+| 哪些组送判 | 只判混合组 | 所有组的答对轨迹（`--judge-all`，gate 规则强制） | |
+| advantage | (r − 均值)/std | r − 均值 | `--adv-norm none` |
+| loss 分母 | 这一步实际训练 token 数 | 常数 B·G·L_max = 8 × 16 × 16384 | `--loss-denom fixed` |
+| reward | answer / clean / flawed / clean_pen / partial | O = answer；H = gate c=0；Hπ = gate c=0 + 组内置乱；c 扫描 = gate c | `--rule gate --sc-reward c --shuffle-gate` |
+| 判官失败 | 该条剔除 | 整组 loss-mask，计入 exposure，记 `n_masked_groups` | `--unk-policy mask-group` |
+| 零信号组 | 不训练 | 无 KL 时同旧；有 KL 时保留在 loss 的 KL 项里（advantage 0），日志 `pg_active`/`kl_active` | |
+| KL | 无 | 可选 λ·k3(ref‖π)，参考模型 = 初始权重（冻结 bf16），分母与 PG 相同；pilot 定 λ ∈ {0, 0.01} | `--kl` |
+| weight decay | 0.01（隐含） | 0（显式） | `--weight-decay 0` |
+| lr / warmup / clip / 梯度裁剪 | 2e-6 / 10 步 / 0.2 / 1.0 | pilot 定 lr ∈ {1e-6, 2e-6}；其余相同 | |
+| 训练题 / 评测 | 812 题；每 48 步 180 题 × 32 | train_v1 716 题；每 24 步 dev_v1 96 题 × 8；180 题 × 32 只在终点和 dev-best checkpoint 上离线跑 | `--problems`、`--eval-task dev=...:8` |
+| checkpoint | 每 12 步 | 每 24 步 | `--ckpt-every 24` |
+| 逐条记录 | 每 24 步存一次训练 rollout | 每轮都存：文本、token、answer_ok、判定（置乱前后）、reward、advantage、生成步、是否被 mask、置乱来源 | `--snapshot-every 1` |
+| 评测判定抽样 | 前 8 份答对的 | 答对的里按种子均匀随机抽 8 份 | `make_judge_tasks.py eval --select random --seed` |
+| 硬件 | 8 × H200/B200，vLLM 与 FSDP 并存 | 8 × A100 40 GB：FSDP 状态放 CPU，vLLM 训练时休眠 | `--cpu-offload --vllm-sleep` |
+
+Hπ 的实现（`shuffle_gate`）：对一个组里**答对且有判定**的轨迹，用 `random.Random(f"{seed}:{round}:{题号}:shuffle")` 做均匀随机排列，把判定重新分给这些轨迹；答错的不动；每条记下真实判定 `process_ok_true` 和标签来自哪条 `label_src`。每轮日志记"可置乱组数"（答对子集 ≥ 2 条且 GC/SC 都有）和"实际改变标签的条数"。单测覆盖：IC 不变、多重集不变、不是强制翻转（两条正确轨迹时约一半种子不变）。
+
+## 5. 单元测试
+
+`~/latent-forecast/latentpredict/bin/python -m pytest -q rl/tests/`：19 项通过（12/2），其中 `test_protocol.py` 11 项对应 PLAN_N §5.2 的奖励映射、删除/置零、组内中心化、Shuffle、置乱随机性、loss 分母、首错/无答案。**未覆盖**：概率比（需要 GPU 上的模型，放到 pilot 的日志里查 `kl_old`、`clip_frac`）、token mask（同上）、首错切点（N07 范围）、数据边界（`make_splits.py` 自检断言）、解析与缓存（判官缓存键目前不含 prompt/taxonomy 版本——待办）。
+
+## 6. 还没做完的（阻止 G0 的打 ★）
+
+- ★ A100 上的 trainer 冒烟测试通过（12/2 进行中：smoke1 NCCL 初始化内存不足；smoke2 发现 NCCL 通信器占 ~8 GiB/卡、vLLM 建图时内存不足；smoke3 限制 NCCL 通道后重试）。
+- ★ pilot：lr ∈ {1e-6, 2e-6} × KL ∈ {0, 0.01}，O/H 各 1 种子 48 轮，共 8 条（PLAN_N §10.4）；H 用当前判官 prompt。
+- ★ 判官 prompt 冻结（N01）后记录 `judge_prompt_sha256`、`taxonomy_version`、`annotation_policy_version` 到 run 的 `TRAIN_INFO.json`。
+- confirm_test 来源选定、去重、冻结；非整数答案解析器。
+- 判官缓存键加 prompt / taxonomy 版本。
+- `clean_accuracy.py`：U 的上下界报告；bootstrap 同时按题和种子重采样（PLAN_N §14.2）。
+- 第 6 节固定数据阶段各条件的样本数核对。
+- 缺图 16 题的人工判断（不影响本轮）。
