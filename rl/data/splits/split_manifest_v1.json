@@ -1,0 +1,81 @@
+{
+ "version": "v1",
+ "seed": 20261202,
+ "created": "2026-12-02T08:10:35Z",
+ "creator": "louislzh (rl/make_splits.py)",
+ "source_pool": {
+  "path": "rl/data/train_pool.jsonl",
+  "n": 812,
+  "sha256": "90db794c2fdd37a52de823353f6b34552990f8991e342ae4fef032d2ef02a94e"
+ },
+ "legacy_eval_sources": [
+  "data/problems/aime_2024_2026.jsonl",
+  "data/problems/aime_2018_2020.jsonl"
+ ],
+ "files": {
+  "train_v1": {
+   "path": "rl/data/splits/train_v1.jsonl",
+   "n": 716,
+   "sha256": "92c677ea6b086f20c756468e9e3f4899d9d2aabf9c094e1f83af957afa0ab123"
+  },
+  "dev_v1": {
+   "path": "rl/data/splits/dev_v1.jsonl",
+   "n": 96,
+   "sha256": "59a045ddc60f8f5ec54e5433043ccfd30ed6e0b41b64ffa1055bb1d61329ff1d"
+  },
+  "legacy_eval_v1": {
+   "path": "rl/data/splits/legacy_eval_v1.jsonl",
+   "n": 180,
+   "sha256": "cb64c5e0f1c84ce772dabdcd624704da420b924597816a38d123b5c13710c038"
+  }
+ },
+ "dev_per_year": {
+  "1983": 2,
+  "1984": 2,
+  "1985": 1,
+  "1986": 2,
+  "1987": 1,
+  "1988": 1,
+  "1989": 1,
+  "1990": 1,
+  "1991": 1,
+  "1992": 2,
+  "1993": 2,
+  "1994": 1,
+  "1995": 1,
+  "1996": 2,
+  "1997": 2,
+  "1998": 2,
+  "1999": 2,
+  "2000": 3,
+  "2001": 4,
+  "2002": 3,
+  "2003": 3,
+  "2004": 3,
+  "2005": 3,
+  "2006": 3,
+  "2007": 3,
+  "2008": 3,
+  "2009": 4,
+  "2010": 3,
+  "2011": 3,
+  "2012": 3,
+  "2013": 3,
+  "2014": 4,
+  "2015": 4,
+  "2016": 4,
+  "2017": 4,
+  "2021": 4,
+  "2022": 3,
+  "2023": 3
+ },
+ "near_duplicate_threshold": "word 5-gram Jaccard >= 0.6 on normalised text",
+ "near_duplicate_pairs": [],
+ "families_with_more_than_one_problem": [],
+ "families_crossing_pools": [],
+ "notes": [
+  "train/dev are the only pools used for training and configuration choices in the N-series",
+  "legacy_eval = the 180 held-out AIME problems (2018-2020, 2024-2026) used by sections 6-9; descriptive bridge only",
+  "confirm_test is NOT built here: it must come from a non-AIME source (all AIME years are in these pools)"
+ ]
+}
