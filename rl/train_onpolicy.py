@@ -218,6 +218,9 @@ def sync_weights(policy, llm, tied, src_dir, sync_dir, rank, world, step, dev):
     dist.barrier()
     llm.wake(out)                                  # reload in place (and re-allocate first if the engine was asleep)
     dist.barrier()
+    if step <= 2:
+        f, t = torch.cuda.mem_get_info(dev)
+        log(rank, f"[mem] after weight sync + wake-up: {f / 2**30:.1f} GiB free of {t / 2**30:.1f}")
     return time.time() - t0
 
 
@@ -446,41 +449,66 @@ def main():
     n_per_rank = args.group_size // world
     run_tag = args.run_tag or (os.path.basename(args.upload.rstrip("/")) if args.upload else f"local{args.seed}")
 
-    # ----- vLLM first (it checks free memory at startup), then the FSDP policy beside it -----
+    def free_gib(tag):
+        f, t = torch.cuda.mem_get_info(dev)
+        log(rank, f"[mem] {tag}: {f / 2**30:.1f} GiB free of {t / 2**30:.1f} (torch allocated {torch.cuda.memory_allocated() / 2**30:.1f})")
+
     from transformers import AutoTokenizer
     from vllm import LLM
-    t0 = time.time()
     start_model = args.resume_from or args.model
-    llm = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
-                     gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False,
-                     enable_sleep_mode=args.vllm_sleep), args.vllm_sleep)
     tok = AutoTokenizer.from_pretrained(args.model)
-    log(rank, f"vLLM up in {time.time() - t0:.0f}s")
 
-    from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
-    t0 = time.time()
-    policy, tied = build_policy(start_model, dev, args.chunk)
-    mp = MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
-    shard_kw = {}
+    def start_vllm():
+        t0 = time.time()
+        eng = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
+                         gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False,
+                         enable_sleep_mode=args.vllm_sleep), args.vllm_sleep)
+        log(rank, f"vLLM up in {time.time() - t0:.0f}s"); free_gib("after vLLM start")
+        return eng
+
+    def build_fsdp():
+        from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
+        t0 = time.time()
+        policy, tied = build_policy(start_model, dev, args.chunk)
+        mp = MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
+        shard_kw = {}
+        if args.cpu_offload:
+            from torch.distributed.fsdp import CPUOffloadPolicy
+            shard_kw["offload_policy"] = CPUOffloadPolicy()
+        for layer in policy.text_model.layers:
+            if not args.cpu_offload:
+                layer.to(dev)
+            fully_shard(layer, mp_policy=mp, **shard_kw)
+        for mod in (policy.text_model.embed_tokens, policy.text_model.norm, policy.text_model.rotary_emb, policy.lm_head):
+            if not args.cpu_offload:
+                mod.to(dev)
+        if args.cpu_offload:                         # offloaded parameters live on the CPU, but buffers (rotary inv_freq) must not
+            for mod in policy.modules():
+                for n, b in list(mod.named_buffers(recurse=False)):
+                    mod._buffers[n] = b.to(dev)
+        fully_shard(policy, mp_policy=mp, **shard_kw)
+        opt = torch.optim.AdamW([p for p in policy.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8,
+                                foreach=True)
+        # NCCL allocates a communicator's buffers at its first collective. Force that now for the default group and the FSDP
+        # mesh group: on 40 GB A100s the first all_gather after generation ran out of memory because vLLM had already sized
+        # its KV cache from the free memory (a100-smoke1, 12/2).
+        mesh = next(p for p in policy.parameters() if hasattr(p, "device_mesh")).device_mesh
+        for g in (None, mesh.get_group()):
+            dist.all_reduce(torch.ones(1, device=dev), group=g)
+        torch.cuda.synchronize(); dist.barrier()
+        log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload})")
+        free_gib("after FSDP + NCCL warm-up")
+        return policy, tied, opt
+
     if args.cpu_offload:
-        from torch.distributed.fsdp import CPUOffloadPolicy
-        shard_kw["offload_policy"] = CPUOffloadPolicy()
-    for layer in policy.text_model.layers:
-        if not args.cpu_offload:
-            layer.to(dev)
-        fully_shard(layer, mp_policy=mp, **shard_kw)
-    for mod in (policy.text_model.embed_tokens, policy.text_model.norm, policy.text_model.rotary_emb, policy.lm_head):
-        if not args.cpu_offload:
-            mod.to(dev)
-    if args.cpu_offload:                             # offloaded parameters live on the CPU, but buffers (rotary inv_freq) must not
-        for mod in policy.modules():
-            for n, b in list(mod.named_buffers(recurse=False)):
-                mod._buffers[n] = b.to(dev)
-    fully_shard(policy, mp_policy=mp, **shard_kw)
-    opt = torch.optim.AdamW([p for p in policy.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8,
-                            foreach=True)
-    log(rank, f"policy ready in {time.time() - t0:.0f}s (tied lm_head {tied}, cpu offload {args.cpu_offload}); GPU mem used "
-              f"{torch.cuda.memory_allocated() / 2**30:.1f} GiB torch + vLLM")
+        # the FSDP state lives in CPU RAM, so it goes first and vLLM then sizes its KV cache from what is really free
+        policy, tied, opt = build_fsdp()
+        llm = start_vllm()
+    else:
+        # vLLM first (it measures free memory at startup), then the FSDP shards beside it on the GPU
+        dist.all_reduce(torch.ones(1, device=dev)); dist.barrier()
+        llm = start_vllm()
+        policy, tied, opt = build_fsdp()
 
     def clip_grads():
         """Global grad-norm clip. With CPU offload the sharded gradients are CPU tensors on a CUDA mesh, so the norm is
@@ -645,7 +673,11 @@ def main():
         else:
             log(rank, f"chunk {chunk}: reloaded the {sum(len(r['samples']) for r in recs)} rollouts saved before the restart")
         t_gen = time.time() - t0
+        if step < args.start_step + 2 * args.steps_per_chunk:
+            free_gib("after generation")
         llm.sleep()                                   # GPU to the judge wait + FSDP step; sync_weights wakes it before the next generation
+        if args.vllm_sleep and step < args.start_step + 2 * args.steps_per_chunk:
+            free_gib("after vLLM sleep")
         n_roll = sum(len(rec["samples"]) for rec in recs)
         acc_batch = sum(s["answer_ok"] for rec in recs for s in rec["samples"]) / n_roll
         trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / n_roll
@@ -748,6 +780,7 @@ def main():
                             acc += torch.tensor([tok_loss.detach().sum().item(), ent.sum().item(), n, n if adv > 0 else 0.0,
                                                  float(clipped), float(kl)], device=dev, dtype=torch.float64)
                 gn = clip_grads()
+                peak_gib = torch.cuda.max_memory_allocated() / 2**30; torch.cuda.reset_peak_memory_stats()
                 opt.step(); opt.zero_grad(set_to_none=True)
                 dist.all_reduce(acc)
                 tok_total = acc[2].item()
@@ -759,7 +792,7 @@ def main():
                      "mean_reward": round(sum(r for gi in gidx for r in groups[gi]["rewards"] if r is not None) / max(1, len(keys)), 4),
                      "loss": acc[0].item() / tok_total, "entropy": acc[1].item() / tok_total,
                      "pos_adv_token_frac": acc[3].item() / tok_total, "clip_frac": acc[4].item() / tok_total,
-                     "kl_old": acc[5].item() / tok_total, "grad_norm": float(gn), **jstats,
+                     "kl_old": acc[5].item() / tok_total, "grad_norm": float(gn), "peak_gib": round(peak_gib, 1), **jstats,
                      "sec_sync": round(t_sync, 1), "sec_gen": round(t_gen, 1), "sec_train": round(time.time() - t0, 1)}
                 log(rank, json.dumps(m))
                 if rank == 0:
