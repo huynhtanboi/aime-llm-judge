@@ -108,19 +108,24 @@ def cmd_eval(args):
                     done.add((r["task"], r["id"], r["sample_idx"]))
     tasks = []
     for task, rec in iter_shards(args.run):
-        if task not in ("eval", "eval18"):
+        if task not in args.tasks.split(","):
             continue
-        kept = 0
-        for s in sorted(rec["samples"], key=lambda s: s["sample_idx"]):
-            if not s["answer_ok"] or kept >= args.per_problem:
-                continue
-            kept += 1
+        correct = sorted((s for s in rec["samples"] if s["answer_ok"]), key=lambda s: s["sample_idx"])
+        if args.select == "random":
+            # PLAN_N 2.4: a uniform random sample of the correct outputs, reproducible from (seed, task, problem id)
+            rng = random.Random(f"{args.seed}:{task}:{rec['id']}")
+            chosen = sorted(rng.sample(correct, min(args.per_problem, len(correct))), key=lambda s: s["sample_idx"])
+        else:                      # legacy sections 6-9: the first K correct rollouts by sample_idx
+            chosen = correct[: args.per_problem]
+        for s in chosen:
             if (task, rec["id"], s["sample_idx"]) in done:
                 continue
             tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"], "task": task, "model": args.name},
                           "problem_idx": rec["id"], "problem": P[rec["id"]]["problem"], "gt_answer": P[rec["id"]]["answer"],
                           "solution": s["text"]})
     tasks.sort(key=lambda t: (t["key"]["task"], t["key"]["id"], t["key"]["sample_idx"]))
+    if args.select == "random":
+        print(f"selection: uniform random {args.per_problem} of the correct outputs per problem, seed {args.seed}")
     write_and_upload(tasks, args.out)
 
 
@@ -132,6 +137,10 @@ def main():
     b = sub.add_parser("buffer"); b.add_argument("run"); b.add_argument("--with", dest="with_runs", nargs="*", default=[])
     b.add_argument("--need-finished-wrong", action="store_true"); b.add_argument("--out", required=True); b.set_defaults(func=cmd_buffer)
     e = sub.add_parser("eval"); e.add_argument("run"); e.add_argument("--name", required=True); e.add_argument("--per-problem", type=int, default=8)
+    e.add_argument("--select", choices=("first", "random"), default="first", help="which correct rollouts to judge: first K by "
+                   "sample_idx (legacy) or a seeded uniform random K (PLAN_N 2.4; the seed is recorded in the task file name)")
+    e.add_argument("--seed", type=int, default=0)
+    e.add_argument("--tasks", default="eval,eval18", help="comma-separated eval task names in the run dir (e.g. dev)")
     e.add_argument("--exclude-labelled", default=None, metavar="JUDGE", help="skip keys already in data/labels/eval/<name>__<JUDGE>.jsonl")
     e.add_argument("--out", required=True); e.set_defaults(func=cmd_eval)
     args = ap.parse_args()
