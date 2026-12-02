@@ -884,7 +884,7 @@ def main():
                     if ref is not None:
                         with torch.no_grad():
                             ref_lp, _ = ref(ids, len(g["rec"]["prompt_ids"]))
-                        d_ref = ref_lp.float() - logp.float()
+                        d_ref = (ref_lp.float() - logp.float()).clamp(-20.0, 20.0)   # clamp only guards exp() overflow
                         kl_ref_tok = torch.exp(d_ref) - d_ref - 1                  # k3 estimator, per token, >= 0
                         kl_ref = kl_ref_tok.detach().sum().double()
                     if old is None:
