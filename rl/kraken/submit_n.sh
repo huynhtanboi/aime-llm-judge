@@ -17,7 +17,7 @@ export QUEUE=${QUEUE:-o2-speech-p4-iad-sonic-tas}
 
 PROTO="--problems rl/data/splits/train_v1.jsonl --eval-task dev=rl/data/splits/dev_v1.jsonl:8 --eval-n 8
   --problems-per-step 8 --group-size 16 --max-tokens 16384 --adv-norm none --loss-denom fixed --minibatch fixed
-  --clip 0.2 --max-grad-norm 1.0 --warmup-steps 10 --lr $LR --kl $KL --steps $STEPS --ckpt-every 24 --eval-every 24
+  --clip 0.2 --max-grad-norm 1.0 --warmup-steps 10 --weight-decay 0 --lr $LR --kl $KL --steps $STEPS --ckpt-every 24 --eval-every 24
   --snapshot-every 1 --stop-after-idle 0"
 case "$SCHED" in
   fresh) PROTO="$PROTO --chunk-problems 8 --steps-per-chunk 1";;

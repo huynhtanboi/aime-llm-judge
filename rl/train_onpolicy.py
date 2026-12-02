@@ -408,6 +408,8 @@ def main():
     ap.add_argument("--group-size", type=int, default=32, help="rollouts per problem, split over ranks")
     ap.add_argument("--max-tokens", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=2e-6)
+    ap.add_argument("--weight-decay", type=float, default=0.01, help="AdamW decoupled weight decay (sections 7-8 ran with torch's "
+                    "default 0.01 without setting it; the PLAN_N protocol sets 0 explicitly)")
     ap.add_argument("--adv-norm", choices=("std", "none"), default="std",
                     help="std: GRPO (r-mean)/std; none: Dr. GRPO r-mean (reward gaps keep their size; the loss is already a batch "
                          "token mean, i.e. no per-response length normalisation)")
@@ -541,7 +543,7 @@ def main():
                     mod._buffers[n] = b.to(dev)
         fully_shard(policy, mp_policy=mp, **shard_kw)
         opt = torch.optim.AdamW([p for p in policy.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8,
-                                foreach=True)
+                                weight_decay=args.weight_decay, foreach=True)
         # NCCL allocates a communicator's buffers at its first collective. Force that now for the default group and the FSDP
         # mesh group: on 40 GB A100s the first all_gather after generation ran out of memory because vLLM had already sized
         # its KV cache from the free memory (a100-smoke1, 12/2).
