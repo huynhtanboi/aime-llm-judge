@@ -64,12 +64,23 @@ def call(url, t, args, attempt_budget=5, seed_offset=0):
                "messages": [{"role": "system", "content": J.JUDGE_SYSTEM_PROMPT}, {"role": "user", "content": user_content(t)}]}
     if args.chat_kwargs:
         payload["chat_template_kwargs"] = args.chat_kwargs
+    if "zma" in t:
+        from zma.cloud_tasks import messages
+        api = t["zma"]["api"]
+        try:
+            payload["messages"] = messages(t)
+            if os.environ.get("MODEL", "Kimi-K2.6") != "Kimi-K2.6":
+                raise ValueError("ZMA task requires a Kimi-K2.6 worker")
+        except (ValueError, KeyError) as exc:
+            return None, str(exc)
+        payload.update(chat_template_kwargs=api["chat_template_kwargs"], max_tokens=api["max_tokens"],
+                       temperature=api["temperature"], top_p=api["top_p"], seed=api["seed"] + seed_offset)
     body = json.dumps(payload).encode()
     last = None
     for attempt in range(attempt_budget):
         try:
             req = urllib.request.Request(url + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=args.timeout) as r:
+            with urllib.request.urlopen(req, timeout=t.get("zma", {}).get("api", {}).get("timeout", args.timeout)) as r:
                 d = json.loads(r.read())
             ch = d["choices"][0]
             m = ch.get("message") or {}
@@ -165,7 +176,7 @@ def main():
     def work(i, name, t):
         url = args.urls[i % len(args.urls)]
         resp, err = call(url, t, args)
-        for k in range(args.trunc_retries):          # output hit max_tokens: sample again with another seed
+        for k in range(t.get("zma", {}).get("api", {}).get("trunc_retries", args.trunc_retries)):
             if resp is None or resp["finish_reason"] != "length":
                 break
             resp2, err2 = call(url, t, args, seed_offset=k + 1)
@@ -180,9 +191,14 @@ def main():
             row.update(process_ok=False, num_steps=None, errors=[], judge_error=f"truncated at {args.max_tokens} tokens")
         else:
             try:
-                v = extract_last_verdict(resp["content"])
-                row.update(process_ok=not v.get("errors"), num_steps=v.get("num_steps"), errors=v.get("errors", []), judge_error=None)
-            except ValueError:
+                if "zma" in t:
+                    from zma.cloud_tasks import decode
+                    v = decode(t, resp["content"])
+                    row.update(zma_verdict=v, process_ok=None, errors=[], num_steps=None, judge_error=None)
+                else:
+                    v = extract_last_verdict(resp["content"])
+                    row.update(process_ok=not v.get("errors"), num_steps=v.get("num_steps"), errors=v.get("errors", []), judge_error=None)
+            except (ValueError, KeyError, TypeError, AttributeError):
                 row.update(process_ok=False, num_steps=None, errors=[],
                            judge_error=f"unparseable ({resp['finish_reason']}, {len(resp['content'])} chars)")
         if resp is not None:
@@ -194,7 +210,7 @@ def main():
             if row["judge_error"]:
                 stats["err"] += 1
             else:
-                stats["ok"] += 1; stats["c0"] += row["process_ok"]
+                stats["ok"] += 1; stats["c0"] += bool(row["process_ok"])
             if resp:
                 stats["trunc"] += resp["finish_reason"] == "length"
                 stats["ptok"] += resp["prompt_tokens"] or 0; stats["ctok"] += resp["completion_tokens"] or 0

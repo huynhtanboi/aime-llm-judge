@@ -319,21 +319,45 @@ def s3ls(prefix):
 # ---------------------------------------------------------------------------
 
 def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
+    """Broadcast queue failures too, so other ranks do not hang waiting for verdicts."""
+    try:
+        result = _judge_chunk_impl(recs, problem_text, args, task, rank, fresh, poll)
+    except Exception as exc:
+        if rank != 0:
+            raise
+        result = {"__queue_error": type(exc).__name__ + ": " + str(exc)}
+        dist.broadcast_object_list([result], src=0)
+    if isinstance(result, dict) and "__queue_error" in result:
+        raise RuntimeError(result["__queue_error"])
+    return result
+
+
+def _judge_chunk_impl(recs, problem_text, args, task, rank, fresh=True, poll=30):
     """Rank 0: upload the correct rollouts of mixed groups as a judge task, wait for all shards, read verdicts.
     Returns {(id, sample_idx): process_ok or None} on every rank (broadcast)."""
     verdicts = {}
+    zma_cfg = getattr(args, "_zma", None)
     if rank == 0:
         tasks = []
         for rec in recs:
             oks = [s["answer_ok"] for s in rec["samples"]]
-            if not args.judge_all and not (0 < sum(oks) < len(oks)):
+            if not zma_cfg and not args.judge_all and not (0 < sum(oks) < len(oks)):
                 continue
             for s in rec["samples"]:
+                if zma_cfg:
+                    if has_answer(s) and (not s["answer_ok"] or zma_cfg["mode"] == "direction_gate"):
+                        from zma.cloud_tasks import make_task
+                        tasks.append(make_task(rec, s, problem_text[rec["id"]], zma_cfg))
+                    continue
                 # mixed groups' correct rollouts by default; with --judge-all every group, and for the partial rule also the
                 # wrong rollouts that gave a final answer (their first error sets the partial credit)
                 if s["answer_ok"] or (args.rule == "partial" and has_answer(s)):
                     tasks.append({"key": {"id": rec["id"], "sample_idx": s["sample_idx"]}, "problem_idx": rec["id"],
                                   "problem": problem_text[rec["id"]], "gt_answer": rec["gt"], "solution": s["text"]})
+        if zma_cfg and not tasks:
+            # Peer ranks are waiting at the final broadcast below; no worker work is needed.
+            dist.broadcast_object_list([{}], src=0)
+            return {}
         local = f"/tmp/{task}.jsonl.gz"
         with gzip.open(local, "wt") as f:
             for t in tasks:
@@ -342,7 +366,9 @@ def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
         if fresh and (s3ls(claims) or s3ls(f"{S3_IN}/{args.judge_prefix}").count(f"{task}.jsonl.gz")):
             raise RuntimeError(f"judge task {task} already exists but this chunk was freshly sampled: its verdicts would not "
                                "match these rollouts (resume chain broken?)")
-        if fresh and not s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz"):
+        # A preemption can occur after saving the rollout chunk but before uploading its task.
+        upload_task = fresh or (zma_cfg and f"{task}.jsonl.gz" not in s3ls(f"{S3_IN}/{args.judge_prefix}"))
+        if upload_task and not s3cp(local, f"{S3_IN}/{args.judge_prefix}/{task}.jsonl.gz"):
             raise RuntimeError(f"could not upload the judge task to {S3_IN}/{args.judge_prefix}/")
         t0 = time.time(); last_done = -1; t_progress = t0
         while True:
@@ -368,18 +394,23 @@ def judge_chunk(recs, problem_text, args, task, rank, fresh=True, poll=30):
         rows = []
         for name in ([] if verdicts == "WAIT" else s3ls(f"{S3_EG}/judge_bytask/{task}")):
             s3cp(f"{S3_EG}/judge_bytask/{task}/{name}", f"/tmp/{task}.{name}")
-            rows += [json.loads(l) for l in open(f"/tmp/{task}.{name}") if l.strip()]
+            with open(f"/tmp/{task}.{name}") as verdict_file:
+                rows += [json.loads(l) for l in verdict_file if l.strip()]
         if verdicts != "WAIT":
             sent = {(t["key"]["id"], t["key"]["sample_idx"]) for t in tasks}
+            expected_hash = {(t["key"]["id"], t["key"]["sample_idx"]): t["key"].get("zma_hash") for t in tasks}
             for r in rows:
                 k = (r["id"], r["sample_idx"])
                 if k not in sent:
                     raise RuntimeError(f"verdict for {k} of {task} is not one of the {len(sent)} rollouts sent: the task file "
                                        "belongs to other rollouts (resume chain broken?)")
+                if zma_cfg and r.get("zma_hash") != expected_hash[k]:
+                    raise RuntimeError("Cloud verdict does not match the current rollout/prompt/config")
                 if r.get("judge_error"):
                     verdicts.setdefault(k, None)
                 else:
-                    verdicts[k] = {"process_ok": bool(r["process_ok"]), "errors": r.get("errors") or []}
+                    verdicts[k] = (r.get("zma_verdict") if zma_cfg else
+                                   {"process_ok": bool(r["process_ok"]), "errors": r.get("errors") or []})
             if len(verdicts) < 0.9 * len(sent):
                 raise RuntimeError(f"only {len(verdicts)} verdicts for {len(sent)} rollouts of {task}")
             n_err = sum(1 for v in verdicts.values() if v is None)
@@ -401,6 +432,7 @@ def main():
     ap.add_argument("--start-step", type=int, default=0)
     ap.add_argument("--problems", default=os.path.join(HERE, "data", "train_pool.jsonl"))
     ap.add_argument("--rule", required=True, choices=RULES)
+    ap.add_argument("--zma-config", default=None, help="Optional rl/zma experiment config; uses synchronous API judging instead of the legacy S3 judge")
     ap.add_argument("--steps", type=int, default=400)
     ap.add_argument("--chunk-problems", type=int, default=None, help="problems sampled per chunk (default: --sample-problems)")
     ap.add_argument("--sample-problems", type=int, default=12, help="(unjudged rules) problems sampled per step")
@@ -467,10 +499,25 @@ def main():
     ap.add_argument("--run-tag", default=None, help="prefix of the judge task names (default: the upload job name); a job "
                     "resumed under a new name passes its predecessor's name so saved chunks and verdicts are reused")
     args = ap.parse_args()
+    zma_config = None
+    if args.zma_config:
+        from zma.runtime import load_config
+        zma_config = load_config(args.zma_config)
+        if args.rule != "answer" or args.shuffle_gate:
+            raise SystemExit("--zma-config requires --rule answer and no --shuffle-gate")
+        if not zma_config.get("judge_model"):
+            raise SystemExit("ZMA config requires an explicit judge_model")
+        if args.adv_norm != "none" or args.loss_denom != "fixed" or args.unk_policy != "mask-group":
+            raise SystemExit("ZMA experiments require --adv-norm none --loss-denom fixed --unk-policy mask-group")
+        if args.seed != zma_config["seed"]:
+            raise SystemExit("Training seed must match ZMA config seed")
+        # Record effective CLI values (including short smoke-run overrides), not just config defaults.
+        zma_config["training"] = {key: getattr(args, key) for key in zma_config["training"]}
+    args._zma = zma_config
     if args.eval_task is None:
         root = os.path.dirname(HERE)
         args.eval_task = [f"eval={root}/data/problems/aime_2024_2026.jsonl", f"eval18={root}/data/problems/aime_2018_2020.jsonl"]
-    judged = args.rule in JUDGED
+    judged = args.rule in JUDGED or bool(zma_config)
     W = dict(DEFAULT_W)
     if args.weights:
         W.update({k: float(v) for k, v in (kv.split(":") for kv in args.weights.split(","))})
@@ -672,7 +719,9 @@ def main():
         if rank == 0:
             d = os.path.join(args.out, "train_rollouts", f"step{step}")
             write_shards(recs, d, "train", world, extra_keys=("process_ok", "process_ok_true", "errors", "label", "label_true",
-                                                             "label_src", "reward", "adv", "gen_step", "masked"))
+                                                             "label_src", "reward", "adv", "gen_step", "masked",
+                                                             "zma_reward", "zma_verdict", "zma_cache_key",
+                                                             "zma_original_reward", "zma_donor_sample_idx"))
             if args.upload:
                 s3cp(os.path.join(d, "train"), f"{args.upload}/train_rollouts/step{step}/train", recursive=True)
         dist.barrier()
@@ -769,7 +818,36 @@ def main():
         trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / n_roll
         # 3. judge (judged rules), rewards, advantages: identical on every rank (same records, same rng sequence)
         t0 = time.time(); jstats = {}
-        if judged:
+        if zma_config:
+            supplied = None
+            if zma_config.get("judge_api", {}).get("backend") == "s3":
+                supplied = judge_chunk(recs, problem_text, args, f"{run_tag}_c{chunk}", rank, fresh=fresh)
+                if supplied == "WAIT":
+                    if step > args.start_step and not os.path.isdir(os.path.join(args.out, f"ckpt_step{step}")):
+                        save_ckpt(step)
+                    if rank == 0 and args.upload:
+                        s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
+                    dist.barrier()
+                    dist.destroy_process_group()
+                    sys.exit(0)
+            # Only rank 0 calls the API. Broadcast failures as well as results so peers do not hang.
+            payload = [None]
+            if rank == 0:
+                try:
+                    from zma.runtime import Experiment
+                    experiment = Experiment(zma_config, os.path.join(args.out, "zma"), supplied=supplied)
+                    stats = experiment.score_records(recs, problem_text, f"{run_tag}_c{chunk}")
+                    if args.upload:
+                        s3cp(os.path.join(args.out, "zma"), f"{args.upload}/zma", recursive=True)
+                    payload[0] = {"records": recs, "stats": stats}
+                except Exception as exc:
+                    payload[0] = {"fatal": type(exc).__name__ + ": " + str(exc)}
+            dist.broadcast_object_list(payload, src=0)
+            if "fatal" in payload[0]:
+                raise RuntimeError("ZMA scoring failed: " + payload[0]["fatal"])
+            recs, jstats = payload[0]["records"], payload[0]["stats"]
+            jstats["sec_judge"] = round(time.time() - t0, 1)
+        elif judged:
             task = f"{run_tag}_c{chunk}"          # deterministic: a restarted run finds its own judge task and verdicts
             verd = judge_chunk(recs, problem_text, args, task, rank, fresh=fresh)
             if verd == "WAIT":
@@ -801,13 +879,14 @@ def main():
                     s_["label_true"] = label_of(s_)
                 ok_, ch_ = shuffle_gate(rec["samples"], random.Random(f"{args.seed}:{chunk}:{rec['id']}:shuffle"))
                 n_shuf += ok_; n_changed += ch_
-            r = rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W, args.sc_reward)
+            r = ([s["zma_reward"] for s in rec["samples"]] if zma_config else
+                 rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W, args.sc_reward))
             masked = args.unk_policy == "mask-group" and any(x is None for x in r)
             adv, sd = advantages(r, args.adv_norm)
             if masked:
                 adv, sd = [None] * len(r), 0.0; n_masked += 1
             for s, rr, a in zip(rec["samples"], r, adv):
-                s["label"] = label_of(s) if judged else ("C" if s["answer_ok"] else "I"); s["reward"] = rr; s["adv"] = a
+                s["label"] = label_of(s) if judged and not zma_config else ("C" if s["answer_ok"] else "I"); s["reward"] = rr; s["adv"] = a
                 s["gen_step"] = step; s["masked"] = masked
             if sd == 0:
                 n_all_ok += all(s["answer_ok"] for s in rec["samples"]); n_all_bad += not any(s["answer_ok"] for s in rec["samples"])

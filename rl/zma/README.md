@@ -1,0 +1,156 @@
+# ZMA cloud partial-credit experiments
+
+Cloud execution and reporting handoff: [2026-12-06 cloud agent guide](2026-12-06_cloud_agent_guide.md).
+
+Two separate experiments run on the repository's existing Kraken + S3 infrastructure:
+
+| Experiment | Wrong-answer reward | Correct-answer reward |
+|---|---|---|
+| [exp01_direction_progress](exp01_direction_progress/) | beta * level / 4 when the route is viable; invalid route = 0 | 1 by default; optional direction_gate rejects invalid routes |
+| [exp02_step_position](exp02_step_position/) | beta * (first error boundary - 1) / total numbered steps | 1 |
+
+Direction progress uses levels 0–4. Step position supports first-ever or first-unrepaired
+error (default unrepaired). Truncated/no-answer outputs score 0. Unknown judgments
+mask the entire training group. Neither reward is a calibrated completion percentage.
+
+## Experiment numbering
+
+Use `expNN_short_name` for experiment folders. The next experiment is `exp03_<short_name>`;
+keep existing numbers stable and do not reuse them. Each folder owns its judge, config,
+submission entry point, and README with a run log. Shared cloud code stays in this directory.
+
+Use run names such as `zma-exp01-s0` and `zma-exp02-s0`; add a suffix for each new run.
+Seed, beta, and baseline variants belong to the same experiment and can be recorded in
+its run log. The `experiment` field in config.json remains the reward method identifier
+(`direction_progress` or `step_position`), independent of the folder number.
+Adding a new reward method also requires registering it in runtime.py and cloud_tasks.py.
+
+## What is configured
+
+- Solver: Qwen3.5-9B, non-thinking, inherited from the existing rollout/training code.
+- Judge: self-hosted **Kimi-K2.6 thinking**, TP=8 on one judge node per worker.
+- Judge parameters: thinking=true, temperature=1, top_p=1, max_tokens=32768,
+  timeout=3600 seconds, seed=0, two resamples after truncation.
+- Four judge shards / four workers per experiment by default. Workers claim tasks dynamically.
+- Training queue: `o2-speech-p4-iad-sonic-tas` (eight A100 GPUs).
+- Judge queue: `o2-sonic-p5en-iad210` (eight H200 GPUs per worker).
+- Train/dev: frozen train_v1 (716) and dev_v1 (96), dev sampling 8 answers per problem.
+- Training: 16 answers per problem, 8 problems per fresh chunk, one update per chunk,
+  144 updates, max 16384 tokens, lr=1e-6, KL=0.01, fixed loss denominator,
+  centered advantages without std division, weight decay=0, whole-group unknown mask.
+- beta=0.1, seed=0 initially. Change copies of config.json for subsequent conditions.
+
+Sampling count matches historical judged experiments; the fresh schedule and optimizer
+settings follow the newer protocol, not the old 96-problem/12-update Partial-credit run.
+Always run a matched baseline rather than compare directly with historical tables.
+
+## Cloud architecture
+
+```text
+Kraken training pod: sample current policy
+    -> S3 judge_in/<run>/<chunk>.jsonl.gz
+Kraken Kimi workers: evaluate the new method-specific prompt
+    -> S3 judge_bytask/<chunk>/ + shard completion markers
+Training pod: verify task hash, map judgment to reward, update GRPO, evaluate/checkpoint
+```
+
+No public API key, LiteLLM installation or cross-node HTTP endpoint is required for
+this default path. Worker-to-vLLM calls use localhost and Python's standard library.
+Old taxonomy tasks still use their original prompt. ZMA tasks carry a method/version
+and content hash; they are never interpreted as C0/SC labels.
+
+The submission tools reuse `rl/kraken/submit_judge.sh` and `submit_onpolicy.sh`, including
+immutable code packaging, model download, GPU environment setup and S3 output storage.
+Use a dev machine with the same AWS/Kraken authorization as previous experiments.
+Existing resource names and S3 paths are inherited, not independently provisioned here.
+
+## 1 Preview a short cloud smoke run
+
+From the repository root:
+
+```bash
+python3 rl/zma/exp01_direction_progress/submit.py --name zma-dir-smoke --smoke
+python3 rl/zma/exp02_step_position/submit.py --name zma-step-smoke --smoke
+```
+
+These commands only print the job plan. `--smoke` runs four updates, saves every
+update, then evaluates four dev problems at step 4. It retains 16 samples per train
+problem and the same reward settings. It is a pipeline test, not evidence of improvement.
+
+## 2 Submit on the configured cloud dev machine
+
+```bash
+python3 rl/zma/exp01_direction_progress/submit.py --name zma-dir-smoke --smoke --submit
+python3 rl/zma/exp02_step_position/submit.py --name zma-step-smoke --smoke --submit
+```
+
+Each proposed-method submission creates four Kimi worker jobs plus one training job.
+Choose available queues / worker counts in the experiment config before submitting.
+The launcher freezes the resolved config into `rl/zma/run_configs/<name>.json` before
+packaging code. Submission logs are saved in `rl/zma/runs/<name>/`.
+Job names must be unique. Use `--config PATH`, `--seed N`, `--steps N` as needed.
+
+## 3 Matched formal comparison after the smoke succeeds
+
+```bash
+# Outcome-only baseline: one training job, no judge workers.
+python3 rl/zma/exp01_direction_progress/submit.py --name zma-outcome-s0 --baseline --seed 0 --submit
+# New rewards: workers plus training.
+python3 rl/zma/exp01_direction_progress/submit.py --name zma-direction-s0 --seed 0 --submit
+python3 rl/zma/exp02_step_position/submit.py --name zma-position-s0 --seed 0 --submit
+```
+
+Repeat with seeds 1 and 2 after the pilot. The shared baseline can serve both methods
+when model, seed and training protocol match. Next compare beta=0.1 versus 0.2 using
+copied configs. Direction gating and `shuffle=true` are separate controlled follow-ups.
+Shuffle permutes known wrong-answer rewards only, preserving their within-problem
+multiset. Report how many groups have distinct, actually shuffleable rewards.
+
+## Monitoring, recovery, and outputs
+
+```bash
+kraken -p obsidian jobs describe -j zma-dir-smoke
+```
+
+Existing pod logic restores saved rollout chunks and checkpoints after preemption.
+New task hashes reject labels from mismatched rollouts/prompts. A preemption between
+chunk save and task upload is handled by re-uploading the missing task.
+Judge failures become unknown, never a fabricated zero reward. Queue failures are
+broadcast to all training ranks. Resume uses the repository's existing optimizer-state
+behavior; it is not guaranteed to reproduce an uninterrupted run exactly.
+
+Training waits for judge shards (`judge_wait_exit=0`); no extra resubmission daemon is
+required. Slow judge queues may still trigger platform idle policies or the configured
+4-hour no-progress timeout. Workers exit after 60 idle minutes. If workers expire while
+training waits, submit replacement workers on the SAME run queue, with a new name suffix:
+
+```bash
+python3 rl/zma/exp01_direction_progress/submit.py --name zma-dir-smoke --smoke \
+  --kind workers --worker-tag retry1 --submit
+```
+
+Use exactly the original config/seed/smoke options when replacing workers. `--kind train`
+submits only a trainer if workers already exist. Earlier successful jobs remain active if
+a later submission fails; inspect the recorded submission logs before retrying.
+
+Training output: `s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/<name>/`.
+This includes metrics, eval32, checkpoints, rollout snapshots and `zma/` experiment metadata
+and judgment logs. New rewards/verdicts are saved in snapshots. Raw worker judgments and
+token usage are stored in the normal judge_out/judge_bytask locations. All-wrong groups
+are eligible for judging and can acquire nonzero policy gradients.
+
+Compare answer accuracy and independently judged joint correctness; also inspect length,
+truncation, masked groups, active groups, judge failures and confidence intervals. Use the
+same checkpoint-selection rule and do not tune on confirm_test. Baseline and proposed runs
+may have different mask rates; report this confound. On a common buffer, use matched masks.
+
+## CPU checks
+
+```bash
+python3 -B -m unittest discover -s rl/zma/tests -v
+```
+
+Fixtures under `tests/fixtures/` are hand-written. Tests cover queue task format, mocked worker decoding,
+Kimi thinking request parameters, reward mapping, masking, version mismatch and launch
+plans. They do not establish GPU compatibility or mathematical judge accuracy. No real
+cloud job has been launched by this implementation session; improvement is not measured.
