@@ -265,6 +265,28 @@ Hard gate 奖励（GC 1 / SC 0 / IC 0）不加 KL 时，策略找到的捷径是
 
 Fresh + Hard gate + 无 KL 的"写短"崩塌本身是一条要写进论文限制/分析的结果（PLAN_N §6.4 的"受奖励诱导的文风"），pilot 的 48 轮 dev 输出已存，之后判过程质量看这 2k token 的解答判官是不是真的判它们干净。
 
+## 5k. 12/6：Kimi K3 自部署作为第四个判官候选（用户：不用 API，本地部署）
+
+K3（12/1 发布）：2.8T 参数、激活 104B（K2.6 的 3 倍多）、MXFP4 权重 **1.56 TB**、永远开思考（`reasoning_effort` low/high/max）。vLLM 官方 recipe 的最低显存 1680 GB：一个 8×H200 节点 1128 GB、8×B200 节点 1440 GB 都不够，**每个 K3 实例要两个节点**（TP8 × PP2）。中转站没有 K3 通道。
+
+可行性检查（12/6 晚）：
+
+| 项目 | 结果 |
+|---|---|
+| 权重 | 从 HF 镜像到 `s3://agi-dataprep-us-east-1/louislzh/lbr/models/Kimi-K3/`，`~/lamx/k3/mirror_k3.py` 边下边传、可断点续传；约 80 分钟完成（12/6 22:00 UTC 起） |
+| vLLM 支持 | PyPI 的 vLLM **0.34.0** 原生含 `vllm/models/kimi_k3`（KDA 内核 `_flashkda_C`）；但它依赖 torch 2.14.0 = **CUDA 13**，节点驱动需 ≥ r580。官方说法：cu129 主机要自己从 K3 分支编 vLLM。节点驱动版本正在用一个 1 卡探针任务查（`louislzh-aime-probe-h200`，排队中） |
+| 多节点任务 | Kraken 支持（项目里有 4–6 副本的 `pytorchConfig` 任务：`replicaCount`/`nodeCount` + elastic policy）。我们的判官 pod 要改成两副本：rank 0 起 Ray head + `vllm serve -tp 8 -pp 2`，rank 1 起 Ray worker。没做过，是最大的未知 |
+| 离线 wheel | 节点无外网；要在 devdsk 用 `pip download`（py3.12、manylinux）打一套 0.34.0 + torch 2.14 + flashinfer 0.7.3 的 wheelhouse 传 S3，像 0.30.0 那套一样 |
+
+计划（不占 N02 的判官节点，zma 排在后面）：
+1. 探针拿到驱动版本 → 决定走 PyPI 0.34 wheel 还是编译；
+2. 打 wheelhouse，单节点先验证 import + KDA 内核能跑（用 K2.6 小任务不行，K3 必须双节点才能加载；单节点只验证环境）；
+3. 两副本 pod 脚本 `pod_judge_k3.sh` + `submit_judge.sh` 新增 `kimik3`（TP8 × PP2，Ray 跨节点）；
+4. smoke：判 50 份，测三档 reasoning_effort 的吞吐和输出长度；
+5. 判人工标注池 584 份 → 第四个候选，等人工标签一起裁。
+
+预期：一个双节点实例的吞吐低于一个 K2.6 节点（激活参数 3 倍）；K3 适合做终点独立评审（一次性几千到两万份），不适合做训练判官。估计 2–4 天到能判，驱动/CUDA 不匹配是主要失败风险。
+
 ## 6. 还没做完的（阻止 G0 的打 ★）
 - ~~A100 冒烟~~ 通过（§5b）。
 - ★ pilot：lr ∈ {1e-6, 2e-6} × KL ∈ {0, 0.01}，O/H 各 1 种子 48 轮，共 8 条（PLAN_N §10.4）；H 用当前判官 prompt。
