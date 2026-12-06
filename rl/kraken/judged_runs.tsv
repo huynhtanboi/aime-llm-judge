@@ -1,0 +1,18 @@
+# run rule last_job seq   (RUN_TAG = original -s0c job; never resume from r1, clean/cpen r3/r4)
+clean clean louislzh-aime-op-j-clean-r6 6
+flawed flawed louislzh-aime-op-j-flawed-r5 5
+cpen clean_pen louislzh-aime-op-j-cpen-r6 6
+# seed 0 final jobs: clean louislzh-aime-op-j-clean-mt (144, DONE), flawed louislzh-aime-op-j-flawed-mt (ckpt 144; eval = rollouts/louislzh-aime-ev-flawed-s144), cpen louislzh-aime-op-j-cpen-nb (144, DONE)
+# seed 1 (submitted 11/12 20:45 UTC on B200; RUN_TAG = job name): resume with RESUME_JOB=<newest job> RUN_TAG=<tag below>
+answer-s1 answer louislzh-aime-op-j-answer-s1c 0
+clean-s1 clean louislzh-aime-op-j-clean-s1c 0
+flawed-s1 flawed louislzh-aime-op-j-flawed-s1c 0
+cpen-s1 clean_pen louislzh-aime-op-j-cpen-s1c 0
+# Dr. GRPO series (11/15, --adv-norm none, judged rules with --judge-all; RUN_TAG = job name): louislzh-aime-op-d-{answer,cpen,partial}-s{0,1}
+# partial: alpha 0.2 beta 0.2, W from the proxy P(wrong | first error) on 517 wrong + 1919 correct training rollouts (rl/EXPERIMENT.md s8):
+#   E1 1.0, E2 0.6, E3 0.7 (no data, placeholder), E4 0.9 (n=12), E5 0.55, E6 0.45, NOVEL 0.5 (no data)
+# 11/17 follow-ups (Dr. GRPO, --judge-all, sonic; RUN_TAG = job name):
+#   louislzh-aime-op-d-switch-s{0,1}   = partial (alpha .2) steps 1-48 (BRANCH_FROM louislzh-aime-op-d-partial-s{0,1}:48) then clean_pen 48-144
+#   louislzh-aime-op-d-partial5-s{0,1} = partial with alpha 0.5, beta 0.2, same W, from scratch
+# 11/18: seed 2 of the GRPO-schedule rules (section 7 power): louislzh-aime-op-j-{answer,clean,flawed,cpen}-s2c (std adv-norm, mixed groups judged)
+# 11/18: third seeds for section 8: louislzh-aime-op-d-partial5-s2 (alpha .5), louislzh-aime-op-d-partial-s2 (alpha .2; its step-48 ckpt is the branch point for a future switch-s2)

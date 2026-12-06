@@ -1,0 +1,21 @@
+# On-policy GRPO (rl/train_onpolicy.py), one node. Rendered by rl/kraken/submit_onpolicy.sh.
+jobName: ${NAME}
+projectName: Obsidian
+jobPriority: ${PRIORITY}
+containers:
+  - imageUri: ${IMAGE}
+    command: bash
+    args:
+      - -c
+      - |-
+        set -euo pipefail
+        aws s3 cp ${S3_MODELS}/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_onpolicy.sh > /tmp/pod_onpolicy.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" RULE="${RULE}" SEED="${SEED}" TRAIN_ARGS="${TRAIN_ARGS}" NGPU=${NGPU} RESUME_JOB="${RESUME_JOB}" RUN_TAG="${RUN_TAG}" BRANCH_FROM="${BRANCH_FROM}" S3_MODELS="${S3_MODELS}" bash /tmp/pod_onpolicy.sh
+    environmentVariables:
+      - {name: REQUESTER, value: louislzh}
+resourceConfig:
+  queue: ${QUEUE}
+  replicaCount: 1
+  gpuPerReplica: ${NGPU}
+restartConfig: {maxRestarts: ${MAX_RESTARTS}, restartPolicy: All}   # resumes from the latest ckpt_step on S3
+workloadTaxonomyConfig: {workloadType: training, subtype: sft, role: trainer, runType: dev}   # same taxonomy values as the other training jobs

@@ -1,0 +1,21 @@
+# RL phase 1 (rollout generation), one whole node. Rendered by rl/kraken/submit_rollout.sh.
+jobName: ${NAME}
+projectName: Obsidian
+jobPriority: ${PRIORITY}
+containers:
+  - imageUri: ${IMAGE}
+    command: bash
+    args:
+      - -c
+      - |-
+        set -euo pipefail
+        aws s3 cp s3://agi-dataprep-us-east-1/louislzh/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_rollout.sh > /tmp/pod_rollout.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" TASKS="${TASKS}" N=${N} MAXTOK=${MAXTOK} LIMIT="${LIMIT}" SEED=${SEED} SAMPLE_OFFSET=${SAMPLE_OFFSET} NGPU=${NGPU} bash /tmp/pod_rollout.sh
+    environmentVariables:
+      - {name: REQUESTER, value: louislzh}
+resourceConfig:
+  queue: ${QUEUE}
+  replicaCount: 1
+  gpuPerReplica: ${NGPU}
+restartConfig: {maxRestarts: 10, restartPolicy: All}   # finished shards are on S3 and skipped after a restart
+workloadTaxonomyConfig: {workloadType: inference, subtype: batch, role: inference, runType: dev}

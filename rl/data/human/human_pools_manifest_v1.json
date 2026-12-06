@@ -1,0 +1,127 @@
+{
+ "version": "v1",
+ "seed": 20261204,
+ "created": "2026-12-05T00:59:50Z",
+ "base_source": "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/rollouts/louislzh-aime-n-calib-base",
+ "trained_sources": [],
+ "quota_per_pool": {
+  "correct": 200,
+  "wrong": 70,
+  "noanswer": 30
+ },
+ "trained_share": 0.0,
+ "max_per_problem": 2,
+ "length_terciles_tokens": [
+  2139,
+  6975
+ ],
+ "cells": {
+  "cal/correct/base/len0": {
+   "size": 7014,
+   "drawn": 67,
+   "wanted": 67
+  },
+  "cal/correct/base/len1": {
+   "size": 7620,
+   "drawn": 67,
+   "wanted": 67
+  },
+  "cal/correct/base/len2": {
+   "size": 4766,
+   "drawn": 66,
+   "wanted": 66
+  },
+  "cal/wrong/base/len0": {
+   "size": 347,
+   "drawn": 24,
+   "wanted": 24
+  },
+  "cal/wrong/base/len1": {
+   "size": 395,
+   "drawn": 23,
+   "wanted": 23
+  },
+  "cal/wrong/base/len2": {
+   "size": 2636,
+   "drawn": 23,
+   "wanted": 23
+  },
+  "cal/noanswer/base/len1": {
+   "size": 6,
+   "drawn": 5,
+   "wanted": 15
+  },
+  "cal/noanswer/base/len2": {
+   "size": 128,
+   "drawn": 15,
+   "wanted": 15
+  },
+  "test/correct/base/len0": {
+   "size": 7603,
+   "drawn": 67,
+   "wanted": 67
+  },
+  "test/correct/base/len1": {
+   "size": 6786,
+   "drawn": 67,
+   "wanted": 67
+  },
+  "test/correct/base/len2": {
+   "size": 4656,
+   "drawn": 66,
+   "wanted": 66
+  },
+  "test/wrong/base/len0": {
+   "size": 305,
+   "drawn": 24,
+   "wanted": 24
+  },
+  "test/wrong/base/len1": {
+   "size": 463,
+   "drawn": 23,
+   "wanted": 23
+  },
+  "test/wrong/base/len2": {
+   "size": 2923,
+   "drawn": 23,
+   "wanted": 23
+  },
+  "test/noanswer/base/len1": {
+   "size": 10,
+   "drawn": 9,
+   "wanted": 15
+  },
+  "test/noanswer/base/len2": {
+   "size": 166,
+   "drawn": 15,
+   "wanted": 15
+  }
+ },
+ "files": {
+  "judge_cal_v1.jsonl": {
+   "n": 290,
+   "sha256": "adfb6e234fd478cba9ce3416f8e15d3f0c579eac52a088c893f3a3aadb081f98"
+  },
+  "sheet_cal_v1.csv": {
+   "n": 290,
+   "sha256": "28cf9f911f96e7560ea5eeaaf4eaea3ae619e3cb057d16fef50e072222f77009"
+  },
+  "gold_cal_v1.csv": {
+   "n": 290,
+   "sha256": "09dde4218a3f0f93f472491abf5de4c2f7395018427cdd647da8351196924939"
+  },
+  "judge_test_v1.jsonl": {
+   "n": 294,
+   "sha256": "8325469a32addd63d058004532524bd5d6762dfd2115c08436f5c8da07922ef3"
+  },
+  "sheet_test_v1.csv": {
+   "n": 294,
+   "sha256": "47f45e46ba73942b53643077e7b1898197166f4d702364ecdbbabe5ff5658800"
+  },
+  "gold_test_v1.csv": {
+   "n": 294,
+   "sha256": "85f4d86fd1af4120a10996cd87eea93d537eda6a4b983400ccd203da3b8e19ea"
+  }
+ },
+ "annotation_policy_version": "v1 (PLAN_N 2.1/6.2: process first, outcome check after; E1-E6 new taxonomy; recovery_status fields; unclear allowed)"
+}

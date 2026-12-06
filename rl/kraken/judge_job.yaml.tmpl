@@ -1,0 +1,21 @@
+# On-cluster LLM judge (vLLM servers + rl/judge_vllm.py), one whole node. Rendered by rl/kraken/submit_judge.sh.
+jobName: ${NAME}
+projectName: Obsidian
+jobPriority: ${PRIORITY}
+containers:
+  - imageUri: ${IMAGE}
+    command: bash
+    args:
+      - -c
+      - |-
+        set -euo pipefail
+        aws s3 cp ${S3_MODELS}/code/aime-${CODE_ID}.tar.gz - | tar -xzO rl/kraken/pod_judge.sh > /tmp/pod_judge.sh
+        JOB_NAME=${NAME} CODE_ID=${CODE_ID} MODEL="${MODEL}" TP=${TP} TASKS="${TASKS}" VLLM_EXTRA="${VLLM_EXTRA}" CHAT_KWARGS='${CHAT_KWARGS}' MAXTOK=${MAXTOK} MAXLEN=${MAXLEN} TEMP=${TEMP} CONC=${CONC} LIMIT="${LIMIT}" SHARD=${SHARD} NSHARDS=${NSHARDS} NGPU=${NGPU} QUEUE_PREFIX="${QUEUE_PREFIX}" JUDGE_IN="${JUDGE_IN}" IDLE_MIN=${IDLE_MIN} TAKE=${TAKE} DP="${DP}" GPU_UTIL=${GPU_UTIL} S3_MODELS="${S3_MODELS}" bash /tmp/pod_judge.sh
+    environmentVariables:
+      - {name: REQUESTER, value: louislzh}
+resourceConfig:
+  queue: ${QUEUE}
+  replicaCount: 1
+  gpuPerReplica: ${NGPU}
+restartConfig: {maxRestarts: ${MAX_RESTARTS}, restartPolicy: All}   # verdicts are uploaded every 5 min and resumed after a restart
+workloadTaxonomyConfig: {workloadType: inference, subtype: batch, role: inference, runType: dev}
