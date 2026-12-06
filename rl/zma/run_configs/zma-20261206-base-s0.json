@@ -1,0 +1,50 @@
+{
+  "experiment": "direction_progress",
+  "mode": "outcome_progress",
+  "beta": 0.5,
+  "boundary": "unrepaired",
+  "judge_model": "Kimi-K2.6",
+  "shuffle": false,
+  "seed": 0,
+  "training": {
+    "steps": 144,
+    "chunk_problems": 8,
+    "steps_per_chunk": 1,
+    "problems_per_step": 8,
+    "group_size": 16,
+    "max_tokens": 16384,
+    "lr": 1e-06,
+    "kl": 0.01,
+    "adv_norm": "none",
+    "loss_denom": "fixed",
+    "minibatch": "fixed",
+    "weight_decay": 0,
+    "eval_every": 24,
+    "ckpt_every": 24,
+    "snapshot_every": 1,
+    "unk_policy": "mask-group"
+  },
+  "judge_api": {
+    "backend": "s3",
+    "served_model": "judge",
+    "chat_template_kwargs": {
+      "thinking": true
+    },
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "max_tokens": 32768,
+    "seed": 0,
+    "timeout": 3600,
+    "trunc_retries": 2
+  },
+  "cloud": {
+    "judge_prefix": "zma-20261206-base-s0",
+    "judge_shards": 4,
+    "judge_workers": 2,
+    "judge_timeout": 14400,
+    "judge_wait_exit": 0,
+    "training_queue": "o2-speech-p4-iad-sonic-tas",
+    "judge_queue": "o2-ermis-p5e-sonic-tas",
+    "solver_model": "Qwen3.5-9B"
+  }
+}
