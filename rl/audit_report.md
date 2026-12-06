@@ -273,13 +273,13 @@ K3（12/1 发布）：2.8T 参数、激活 104B（K2.6 的 3 倍多）、MXFP4 �
 
 | 项目 | 结果 |
 |---|---|
-| 权重 | 从 HF 镜像到 `s3://agi-dataprep-us-east-1/louislzh/lbr/models/Kimi-K3/`，`~/lamx/k3/mirror_k3.py` 边下边传、可断点续传；约 80 分钟完成（12/6 22:00 UTC 起） |
-| vLLM 支持 | PyPI 的 vLLM **0.34.0** 原生含 `vllm/models/kimi_k3`（KDA 内核 `_flashkda_C`）；但它依赖 torch 2.14.0 = **CUDA 13**，节点驱动需 ≥ r580。官方说法：cu129 主机要自己从 K3 分支编 vLLM。节点驱动版本正在用一个 1 卡探针任务查（`louislzh-aime-probe-h200`，排队中） |
+| 权重 | 从 HF 镜像到 `s3://agi-dataprep-us-east-1/louislzh/lbr/models/Kimi-K3/`，`~/lamx/k3/mirror_k3.py` 边下边传、可断点续传；12/6 22:00–23:20 UTC 完成（1.56 TB，96 个分片，约 80 分钟） |
+| vLLM 支持 | PyPI 的 vLLM **0.34.0** 原生含 `vllm/models/kimi_k3`（KDA 内核 `_flashkda_C`）；但它依赖 torch 2.14.0 = **CUDA 13**，节点驱动需 ≥ r580。官方说法：cu129 主机要自己从 K3 分支编 vLLM。**探针结果（12/6 22:36 UTC）：H200 节点驱动 580.167.08、CUDA 13.0**（容器内 nvcc 12.9、torch 2.9.1+cu128），满足 torch 2.14 / vLLM 0.34 的 CUDA 13 要求，可直接用 PyPI wheel |
 | 多节点任务 | Kraken 支持（项目里有 4–6 副本的 `pytorchConfig` 任务：`replicaCount`/`nodeCount` + elastic policy）。我们的判官 pod 要改成两副本：rank 0 起 Ray head + `vllm serve -tp 8 -pp 2`，rank 1 起 Ray worker。没做过，是最大的未知 |
 | 离线 wheel | 节点无外网；要在 devdsk 用 `pip download`（py3.12、manylinux）打一套 0.34.0 + torch 2.14 + flashinfer 0.7.3 的 wheelhouse 传 S3，像 0.30.0 那套一样 |
 
 计划（不占 N02 的判官节点，zma 排在后面）：
-1. 探针拿到驱动版本 → 决定走 PyPI 0.34 wheel 还是编译；
+1. ~~探针拿到驱动版本~~ 驱动 580 / CUDA 13 → 走 PyPI vLLM 0.34.0 + torch 2.14 wheel，不用自己编；
 2. 打 wheelhouse，单节点先验证 import + KDA 内核能跑（用 K2.6 小任务不行，K3 必须双节点才能加载；单节点只验证环境）；
 3. 两副本 pod 脚本 `pod_judge_k3.sh` + `submit_judge.sh` 新增 `kimik3`（TP8 × PP2，Ray 跨节点）；
 4. smoke：判 50 份，测三档 reasoning_effort 的吞吐和输出长度；
