@@ -40,7 +40,7 @@
     "judge_timeout": 14400,
     "judge_wait_exit": 0,
     "training_queue": "o2-speech-p4-iad-sonic-tas",
-    "judge_queue": "o2-sonic-p5en-iad210",
+    "judge_queue": "o2-ermis-p5e-sonic-tas",
     "solver_model": "Qwen3.5-9B"
   },
   "feedback_arm": "kimi",

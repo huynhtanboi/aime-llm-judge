@@ -39,9 +39,13 @@ def plan(config, name, config_path, baseline=False, kind='all'):
                    'JUDGE_IN': EGRESS + '/judge_in', 'THINK': '1',
                    'TEMP': str(api['temperature']), 'MAXTOK': str(api['max_tokens']),
                    'NSHARDS': str(cloud['judge_shards']), 'SHARD': str(i % cloud['judge_shards']),
-                   'IDLE_MIN': '60', 'TAKE': '2', 'CONC': '64', 'PRIORITY': 'NORMAL'}
+                   'IDLE_MIN': '60', 'TAKE': '2', 'PRIORITY': 'NORMAL',
+                   # 16k-token solutions + the 8k judge prompt + 32k thinking output exceed the 49k default context
+                   'MAXLEN': '65536'}
+            # kimi26dp (TP=1 x DP=8 + expert parallel): Kimi's MLA KV cache is replicated under TP=8, which cut the
+            # throughput of the TP=8 variant to a quarter (10/26 measurement); CONC is set by the kimi26dp profile
             jobs.append({'kind': 'worker', 'env': env, 'command': [
-                'bash', 'rl/kraken/submit_judge.sh', f'{name}-judge-{i}', 'kimi26', '']})
+                'bash', 'rl/kraken/submit_judge.sh', f'{name}-judge-{i}', 'kimi26dp', '']})
     if kind in ('all', 'train'):
         args = ['--problems', 'rl/data/splits/train_v1.jsonl',
                 '--eval-task', 'dev=rl/data/splits/dev_v1.jsonl:8', '--eval-n', '8']

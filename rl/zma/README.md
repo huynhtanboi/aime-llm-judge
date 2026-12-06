@@ -35,12 +35,12 @@ Adding a new reward method also requires registering it in runtime.py and cloud_
 ## What is configured
 
 - Solver: Qwen3.5-9B, non-thinking, inherited from the existing rollout/training code.
-- Judge: self-hosted **Kimi-K2.6 thinking**, TP=8 on one judge node per worker.
+- Judge: self-hosted **Kimi-K2.6 thinking**, one node per worker as TP=1 x DP=8 with expert parallelism (`kimi26dp`; TP=8 replicates the MLA KV cache and runs ~4x slower).
 - Judge parameters: thinking=true, temperature=1, top_p=1, max_tokens=32768,
   timeout=3600 seconds, seed=0, two resamples after truncation.
 - Four judge shards / four workers per experiment by default. Workers claim tasks dynamically.
 - Training queue: `o2-speech-p4-iad-sonic-tas` (eight A100 GPUs).
-- Judge queue: `o2-sonic-p5en-iad210` (eight H200 GPUs per worker).
+- Judge queue: `o2-ermis-p5e-sonic-tas` (eight H200 GPUs per worker; `o2-sonic-p5en-iad210` has no allocation).
 - Train/dev: frozen train_v1 (716) and dev_v1 (96), dev sampling 8 answers per problem.
 - Training: 16 answers per problem, 8 problems per fresh chunk, one update per chunk,
   144 updates, max 16384 tokens, lr=1e-6, KL=0.01, fixed loss denominator,
