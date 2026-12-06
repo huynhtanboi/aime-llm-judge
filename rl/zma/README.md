@@ -1,4 +1,4 @@
-# ZMA cloud partial-credit experiments
+# ZMA cloud experiments
 
 Cloud execution and reporting handoff: [2026-12-06 cloud agent guide](2026-12-06_cloud_agent_guide.md).
 
@@ -13,9 +13,16 @@ Direction progress uses levels 0–4. Step position supports first-ever or first
 error (default unrepaired). Truncated/no-answer outputs score 0. Unknown judgments
 mask the entire training group. Neither reward is a calibrated completion percentage.
 
+## Correction experiment
+
+[exp03_judge_correction](exp03_judge_correction/) trains second-turn revisions with
+Kimi feedback and binary outcome reward, compared with generic feedback. It now has a two-turn
+implementation and its own [run instructions](exp03_judge_correction/README.md), with
+GPU/cloud smoke still pending. The commands below apply to exp01/exp02, not exp03.
+
 ## Experiment numbering
 
-Use `expNN_short_name` for experiment folders. The next experiment is `exp03_<short_name>`;
+Use `expNN_short_name` for experiment folders. The next experiment is `exp04_<short_name>`;
 keep existing numbers stable and do not reuse them. Each folder owns its judge, config,
 submission entry point, and README with a run log. Shared cloud code stays in this directory.
 

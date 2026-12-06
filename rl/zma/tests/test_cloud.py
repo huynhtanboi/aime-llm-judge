@@ -22,14 +22,17 @@ from zma.cloud_tasks import parse_verdict
 
 class CloudTests(unittest.TestCase):
     def inputs(self, name):
-        folder = RL / 'zma' / {'direction_progress': 'exp01_direction_progress', 'step_position': 'exp02_step_position'}[name]
+        folder = RL / 'zma' / {'direction_progress': 'exp01_direction_progress', 'step_position': 'exp02_step_position', 'judge_correction': 'exp03_judge_correction'}[name]
         config = load_config(folder / 'config.json')
-        rec = json.loads((RL / 'zma/tests/fixtures' / (name + '.jsonl')).read_text())
+        fixture_name = 'direction_progress' if name == 'judge_correction' else name
+        rec = json.loads((RL / 'zma/tests/fixtures' / (fixture_name + '.jsonl')).read_text())
+        if name == 'judge_correction':
+            rec['samples'][0]['zma_fixture'] = {'assessment': 'uncertain', 'issues': [], 'instruction': 'Check your derivation.'}
         task = make_task(rec, rec['samples'][0], rec['problem'], config)
         return config, rec, task
 
     def test_both_schemas_roundtrip_through_existing_worker(self):
-        for name in ('direction_progress', 'step_position'):
+        for name in ('direction_progress', 'step_position', 'judge_correction'):
             config, rec, task = self.inputs(name)
             fixture = rec['samples'][0]['zma_fixture']
             with tempfile.TemporaryDirectory() as tmp:
@@ -45,6 +48,10 @@ class CloudTests(unittest.TestCase):
                 self.assertIsNone(row['judge_error'])
                 self.assertEqual(row['zma_hash'], task['key']['zma_hash'])
                 self.assertIsNone(row['process_ok'])  # Never pretend new labels are taxonomy C0.
+                if name == 'judge_correction':
+                    self.assertEqual(row['zma_verdict'], fixture)
+                    self.assertIn('raw_feedback', row)
+                    continue
                 supplied = {f"{rec['id']}|0": row['zma_verdict']}
                 exp = Experiment(config, Path(tmp) / 'trainer', supplied=supplied)
                 stats = exp.score_records([rec], {rec['id']: rec['problem']}, 'chunk0')

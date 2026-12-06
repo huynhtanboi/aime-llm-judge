@@ -28,7 +28,12 @@ def plan(config, name, config_path, baseline=False, kind='all'):
     if cloud['judge_wait_exit'] != 0:
         raise ValueError('Use judge_wait_exit=0 unless you implement a resubmission controller')
     jobs = []
-    if not baseline and kind in ('all', 'workers'):
+    correction = config['experiment'] == 'judge_correction'
+    if correction and baseline:
+        raise ValueError('Use --arm generic for the matched correction control, not --baseline')
+    needs_workers = not baseline and (not correction or config['feedback_arm'] == 'kimi'
+                                     or 'kimi' in config['eval_feedback_arms'])
+    if needs_workers and kind in ('all', 'workers'):
         for i in range(cloud['judge_workers']):
             env = {'QUEUE': cloud['judge_queue'], 'QUEUE_PREFIX': cloud['judge_prefix'],
                    'JUDGE_IN': EGRESS + '/judge_in', 'THINK': '1',
@@ -40,10 +45,12 @@ def plan(config, name, config_path, baseline=False, kind='all'):
     if kind in ('all', 'train'):
         args = ['--problems', 'rl/data/splits/train_v1.jsonl',
                 '--eval-task', 'dev=rl/data/splits/dev_v1.jsonl:8', '--eval-n', '8']
+        if correction:
+            args += ['--eval-at-start']
         for key, value in train.items():
             args += ['--' + key.replace('_', '-'), str(value)]
         if not baseline:
-            args += ['--zma-config', config_path, '--judge-all', '--judge-prefix', cloud['judge_prefix'],
+            args += ['--correction-config' if correction else '--zma-config', config_path, '--judge-all', '--judge-prefix', cloud['judge_prefix'],
                      '--judge-shards', str(cloud['judge_shards']), '--judge-timeout', str(cloud['judge_timeout'])]
         if 'p4' in cloud['training_queue']:
             args += ['--cpu-offload', '--vllm-sleep', '--gpu-mem', '0.85', '--max-num-seqs', '64']
@@ -63,6 +70,7 @@ def main(default_config):
     parser.add_argument('--steps', type=int, default=None)
     parser.add_argument('--smoke', action='store_true', help='4 updates, small dev eval, checkpoint every update')
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--arm', choices=['generic', 'kimi'], help='exp03 feedback training arm')
     parser.add_argument('--kind', choices=['all', 'train', 'workers'], default='all')
     parser.add_argument('--worker-tag', default='', help='New suffix for replacement workers on the same run queue')
     parser.add_argument('--submit', action='store_true', help='Actually submit jobs; default only prints commands')
@@ -72,6 +80,10 @@ def main(default_config):
     if args.worker_tag and not re.fullmatch(r'[a-z0-9-]{1,8}', args.worker_tag):
         parser.error('worker-tag must be 1-8 lowercase letters, digits or hyphens')
     config = copy.deepcopy(load_config(args.config))
+    if args.arm:
+        if config['experiment'] != 'judge_correction':
+            parser.error('--arm is only for exp03')
+        config['feedback_arm'] = args.arm
     if args.seed is not None:
         config['seed'] = args.seed
     if args.smoke:

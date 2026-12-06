@@ -13,6 +13,9 @@ from .exp02_step_position import judge as position
 
 def load_config(path):
     config = json.loads(Path(path).read_text())
+    if config.get('experiment') == 'judge_correction':
+        from .exp03_judge_correction.feedback import validate_config
+        return validate_config(config)
     if config.get('judge_api', {}).get('backend') != 's3':
         raise ValueError('Only the cloud S3 backend is supported')
     if config['experiment'] not in ('direction_progress', 'step_position'):

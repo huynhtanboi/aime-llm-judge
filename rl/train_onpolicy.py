@@ -259,7 +259,7 @@ def sample(llm, tok, problems, n, max_tokens, seed):
     from vllm import SamplingParams
     prompts, prompt_ids = [], []
     for p in problems:
-        text = tok.apply_chat_template(build_messages(p["problem"]), tokenize=False, add_generation_prompt=True,
+        text = tok.apply_chat_template(p.get("_messages") or build_messages(p["problem"]), tokenize=False, add_generation_prompt=True,
                                        enable_thinking=ENABLE_THINKING)
         ids = tok(text, add_special_tokens=False)["input_ids"]
         prompts.append({"prompt_token_ids": ids}); prompt_ids.append(ids)
@@ -300,7 +300,8 @@ def write_shards(records, out_dir, task, world, extra_keys=()):
         with gzip.open(os.path.join(out_dir, task, f"shard_{i:02d}-of-{world:02d}.jsonl.gz"), "wt") as f:
             for rec in records[i::world]:
                 f.write(json.dumps({"id": rec["id"], "gt": rec["gt"], "prompt_ids": rec["prompt_ids"],
-                                    "samples": [{k: s.get(k) for k in keep if k in s} for s in rec["samples"]]}) + "\n")
+                                    "samples": [{k: s.get(k) for k in keep if k in s} for s in rec["samples"]],
+                                    **({"correction": rec["correction"]} if "correction" in rec else {})}) + "\n")
 
 
 def s3cp(src, dst, recursive=False):
@@ -345,7 +346,8 @@ def _judge_chunk_impl(recs, problem_text, args, task, rank, fresh=True, poll=30)
                 continue
             for s in rec["samples"]:
                 if zma_cfg:
-                    if has_answer(s) and (not s["answer_ok"] or zma_cfg["mode"] == "direction_gate"):
+                    if (zma_cfg["experiment"] == "judge_correction" or
+                            (has_answer(s) and (not s["answer_ok"] or zma_cfg["mode"] == "direction_gate"))):
                         from zma.cloud_tasks import make_task
                         tasks.append(make_task(rec, s, problem_text[rec["id"]], zma_cfg))
                     continue
@@ -432,7 +434,8 @@ def main():
     ap.add_argument("--start-step", type=int, default=0)
     ap.add_argument("--problems", default=os.path.join(HERE, "data", "train_pool.jsonl"))
     ap.add_argument("--rule", required=True, choices=RULES)
-    ap.add_argument("--zma-config", default=None, help="Optional rl/zma experiment config; uses synchronous API judging instead of the legacy S3 judge")
+    ap.add_argument("--correction-config", default=None, help="exp03 two-turn correction config")
+    ap.add_argument("--zma-config", default=None, help="Optional rl/zma experiment config; uses versioned partial-credit judgments via S3")
     ap.add_argument("--steps", type=int, default=400)
     ap.add_argument("--chunk-problems", type=int, default=None, help="problems sampled per chunk (default: --sample-problems)")
     ap.add_argument("--sample-problems", type=int, default=12, help="(unjudged rules) problems sampled per step")
@@ -499,10 +502,23 @@ def main():
     ap.add_argument("--run-tag", default=None, help="prefix of the judge task names (default: the upload job name); a job "
                     "resumed under a new name passes its predecessor's name so saved chunks and verdicts are reused")
     args = ap.parse_args()
+    correction_config = None
+    if args.correction_config:
+        from zma.runtime import load_config
+        correction_config = load_config(args.correction_config)
+        if correction_config['experiment'] != 'judge_correction' or args.zma_config:
+            raise SystemExit('Use a correction config without --zma-config')
+        if args.rule != 'answer' or args.shuffle_gate or args.seed != correction_config['seed']:
+            raise SystemExit('Correction needs rule answer, matching seed, no shuffle gate')
+        correction_config['training'] = {key: getattr(args, key) for key in correction_config['training']}
+        from zma.exp03_judge_correction.feedback import validate_config
+        validate_config(correction_config)
     zma_config = None
     if args.zma_config:
         from zma.runtime import load_config
         zma_config = load_config(args.zma_config)
+        if zma_config["experiment"] == "judge_correction":
+            raise SystemExit("Use --correction-config for exp03")
         if args.rule != "answer" or args.shuffle_gate:
             raise SystemExit("--zma-config requires --rule answer and no --shuffle-gate")
         if not zma_config.get("judge_model"):
@@ -517,7 +533,7 @@ def main():
     if args.eval_task is None:
         root = os.path.dirname(HERE)
         args.eval_task = [f"eval={root}/data/problems/aime_2024_2026.jsonl", f"eval18={root}/data/problems/aime_2018_2020.jsonl"]
-    judged = args.rule in JUDGED or bool(zma_config)
+    judged = args.rule in JUDGED or bool(zma_config) or bool(correction_config)
     W = dict(DEFAULT_W)
     if args.weights:
         W.update({k: float(v) for k, v in (kv.split(":") for kv in args.weights.split(","))})
@@ -566,7 +582,7 @@ def main():
 
     def start_vllm():
         t0 = time.time()
-        eng = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=args.max_tokens + 1536,
+        eng = Engine(LLM(model=start_model, dtype="bfloat16", seed=args.seed * 100 + rank, max_model_len=(correction_config["max_context_tokens"] if correction_config else args.max_tokens + 1536),
                          gpu_memory_utilization=args.gpu_mem, language_model_only=True, enforce_eager=False,
                          enable_sleep_mode=args.vllm_sleep, max_num_seqs=args.max_num_seqs), args.vllm_sleep)
         log(rank, f"vLLM up in {time.time() - t0:.0f}s"); free_gib("after vLLM start")
@@ -674,8 +690,28 @@ def main():
     def evaluate(step, only_missing=False):
         t0 = time.time()
         for name, probs, n_eval in eval_sets:
-            if only_missing and os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)):
+            if not correction_config and only_missing and os.path.isdir(os.path.join(args.out, "eval32", f"step{step}", name)):
                 continue          # finished before the preemption (11/13: flawed-s1c step 48 had eval but not eval18)
+            if correction_config:
+                from zma.exp03_judge_correction.rollout import summarize
+                for arm in correction_config['eval_feedback_arms']:
+                    task_name = name + '_' + arm
+                    dest = os.path.join(args.out, 'eval32', f'step{step}', task_name)
+                    records = correction_pipeline.run(probs, f'eval_{step}_{name}', n_eval,
+                                                      10000, arm, evaluation=True)
+                    def save_eval():
+                        if rank != 0:
+                            return
+                        write_shards(records, os.path.dirname(dest), task_name, world,
+                                     extra_keys=('correction_fallback',))
+                        summary = summarize(records)
+                        with open(os.path.join(dest, 'correction_summary.json'), 'w') as f:
+                            json.dump(summary, f, indent=2)
+                        log(rank, f'[correction eval {step}/{task_name}] {summary}')
+                        if args.upload and not s3cp(dest, f'{args.upload}/eval32/step{step}/{task_name}', recursive=True):
+                            raise RuntimeError('Correction evaluation upload failed')
+                    correction_pipeline.collective(save_eval)
+                continue
             local = sample(llm, tok, probs, n_eval // world, args.max_tokens, seed=10_000 + rank)
             recs = gather_samples(local, world)
             if rank == 0:
@@ -721,7 +757,7 @@ def main():
             write_shards(recs, d, "train", world, extra_keys=("process_ok", "process_ok_true", "errors", "label", "label_true",
                                                              "label_src", "reward", "adv", "gen_step", "masked",
                                                              "zma_reward", "zma_verdict", "zma_cache_key",
-                                                             "zma_original_reward", "zma_donor_sample_idx"))
+                                                             "zma_original_reward", "zma_donor_sample_idx", "correction_fallback"))
             if args.upload:
                 s3cp(os.path.join(d, "train"), f"{args.upload}/train_rollouts/step{step}/train", recursive=True)
         dist.barrier()
@@ -747,33 +783,67 @@ def main():
         return out
 
     def save_chunk(chunk, recs, rank):
-        """rank 0 writes the chunk's rollouts to <out>/chunks/c<chunk>.jsonl.gz (and S3) before the judge round."""
+        """Persist atomically before judging/updating; publish errors to all ranks."""
+        error = [None]
         if rank == 0:
-            d = os.path.join(args.out, "chunks"); os.makedirs(d, exist_ok=True)
-            f = os.path.join(d, f"c{chunk}.jsonl.gz")
-            with gzip.open(f, "wt") as fh:
-                for rec in recs:
-                    fh.write(json.dumps(rec) + "\n")
-            if args.upload and not s3cp(f, f"{args.upload}/chunks/c{chunk}.jsonl.gz"):
-                raise RuntimeError(f"could not upload chunk {chunk} to {args.upload}/chunks/")
-        dist.barrier()
+            try:
+                d = os.path.join(args.out, "chunks"); os.makedirs(d, exist_ok=True)
+                f = os.path.join(d, f"c{chunk}.jsonl.gz")
+                with gzip.open(f + '.tmp', "wt") as fh:
+                    for rec in recs:
+                        fh.write(json.dumps(rec) + "\n")
+                os.replace(f + '.tmp', f)
+                if args.upload and not s3cp(f, f"{args.upload}/chunks/c{chunk}.jsonl.gz"):
+                    raise RuntimeError(f"could not upload chunk {chunk}")
+            except Exception as exc:
+                error[0] = type(exc).__name__ + ': ' + str(exc)
+        dist.broadcast_object_list(error, src=0)
+        if error[0]:
+            raise RuntimeError(error[0])
 
     def load_chunk(chunk, rank):
-        """the saved rollouts of this chunk if they exist (local or S3), broadcast to every rank; else None."""
+        """Restore saved phases from the existing chunks/ recovery chain."""
         obj = [None]
+        error = [None]
         if rank == 0:
-            f = os.path.join(args.out, "chunks", f"c{chunk}.jsonl.gz")
-            if not os.path.exists(f) and args.upload:
-                os.makedirs(os.path.dirname(f), exist_ok=True)
-                s3cp(f"{args.upload}/chunks/c{chunk}.jsonl.gz", f)
-            if os.path.exists(f):
-                try:
+            try:
+                f = os.path.join(args.out, "chunks", f"c{chunk}.jsonl.gz")
+                if not os.path.exists(f) and args.upload:
+                    os.makedirs(os.path.dirname(f), exist_ok=True)
+                    # For correction, distinguish absent state from inaccessible S3.
+                    if correction_config:
+                        bucket, prefix = args.upload.removeprefix('s3://').split('/', 1)
+                        key = prefix.rstrip('/') + f'/chunks/c{chunk}.jsonl.gz'
+                        result = subprocess.run(['aws', 's3api', 'list-objects-v2', '--bucket', bucket,
+                                                 '--prefix', key, '--max-keys', '1', '--output', 'json'],
+                                                capture_output=True, text=True)
+                        if result.returncode:
+                            raise RuntimeError('Cannot list correction recovery state: ' + result.stderr)
+                        if any(item['Key'] == key for item in json.loads(result.stdout).get('Contents', [])):
+                            if not s3cp(f"{args.upload}/chunks/c{chunk}.jsonl.gz", f):
+                                raise RuntimeError('Cannot restore correction stage')
+                    else:
+                        s3cp(f"{args.upload}/chunks/c{chunk}.jsonl.gz", f)
+                if os.path.exists(f):
                     with gzip.open(f, "rt") as fh:
                         obj[0] = [json.loads(l) for l in fh if l.strip()]
-                except Exception as e:  # noqa: BLE001
-                    log(rank, f"chunk {chunk}: saved rollouts unreadable ({e}); resampling"); obj[0] = None
+            except Exception as exc:
+                if correction_config:
+                    error[0] = type(exc).__name__ + ': ' + str(exc)
+                else:
+                    log(rank, f"chunk {chunk}: saved rollouts unreadable ({exc}); resampling")
+                    obj[0] = None
+        dist.broadcast_object_list(error, src=0)
+        if error[0]:
+            raise RuntimeError(error[0])
         dist.broadcast_object_list(obj, src=0)
         return obj[0]
+
+    correction_pipeline = None
+    if correction_config:
+        from zma.exp03_judge_correction.rollout import Pipeline
+        correction_pipeline = Pipeline(correction_config, args, llm, tok, rank, world, dist,
+                                       sample, gather_samples, load_chunk, save_chunk, judge_chunk, run_tag)
 
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     sync_dir = os.path.join(args.out, "_sync")
@@ -793,7 +863,7 @@ def main():
     while step < args.steps:
         t_chunk = time.time()
         # 1. weights -> vLLM (the initial model is already loaded at step 0 / resume)
-        t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step, dev) if step > args.start_step else 0.0
+        t_sync = sync_weights(policy, llm, tied, args.model, sync_dir, rank, world, step, dev) if step > args.start_step or llm.asleep else 0.0
         # 2. sample the chunk -- or, for judged rules, reload the chunk saved before a preemption so that the judge work
         #    already done for it (task <run>_c<chunk>, claims and verdicts) is reused instead of redone
         t0 = time.time()
@@ -801,12 +871,19 @@ def main():
         fresh = recs is None
         if fresh:
             probs = schedule(chunk)
-            local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
-            recs = gather_samples(local, world)
+            if correction_pipeline:
+                recs = correction_pipeline.run(probs, f'train_{chunk}', args.group_size,
+                                               args.seed * 100 + 1000 * chunk,
+                                               correction_config['feedback_arm'])
+            else:
+                local = sample(llm, tok, probs, n_per_rank, args.max_tokens, seed=args.seed * 100 + rank + 1000 * chunk)
+                recs = gather_samples(local, world)
             if judged:
                 save_chunk(chunk, recs, rank)
         else:
             log(rank, f"chunk {chunk}: reloaded the {sum(len(r['samples']) for r in recs)} rollouts saved before the restart")
+        if correction_pipeline and any(r.get('correction', {}).get('manifest_hash') != correction_pipeline.signature for r in recs):
+            raise RuntimeError('Saved correction rollout/config mismatch')
         t_gen = time.time() - t0
         if step < args.start_step + 2 * args.steps_per_chunk:
             free_gib("after generation")
@@ -818,7 +895,10 @@ def main():
         trunc_batch = sum(s["finish_reason"] == "length" for rec in recs for s in rec["samples"]) / n_roll
         # 3. judge (judged rules), rewards, advantages: identical on every rank (same records, same rng sequence)
         t0 = time.time(); jstats = {}
-        if zma_config:
+        if correction_config:
+            from zma.exp03_judge_correction.rollout import summarize
+            jstats = {'correction_' + k: v for k, v in summarize(recs).items()}
+        elif zma_config:
             supplied = None
             if zma_config.get("judge_api", {}).get("backend") == "s3":
                 supplied = judge_chunk(recs, problem_text, args, f"{run_tag}_c{chunk}", rank, fresh=fresh)
@@ -879,14 +959,15 @@ def main():
                     s_["label_true"] = label_of(s_)
                 ok_, ch_ = shuffle_gate(rec["samples"], random.Random(f"{args.seed}:{chunk}:{rec['id']}:shuffle"))
                 n_shuf += ok_; n_changed += ch_
-            r = ([s["zma_reward"] for s in rec["samples"]] if zma_config else
+            r = ([None] * len(rec['samples']) if correction_config and rec['correction']['skip_reason'] else
+                 [s["zma_reward"] for s in rec["samples"]] if zma_config else
                  rewards_for(args.rule, rec["samples"], rng_reward, args.alpha, args.beta, W, args.sc_reward))
             masked = args.unk_policy == "mask-group" and any(x is None for x in r)
             adv, sd = advantages(r, args.adv_norm)
             if masked:
                 adv, sd = [None] * len(r), 0.0; n_masked += 1
             for s, rr, a in zip(rec["samples"], r, adv):
-                s["label"] = label_of(s) if judged and not zma_config else ("C" if s["answer_ok"] else "I"); s["reward"] = rr; s["adv"] = a
+                s["label"] = label_of(s) if judged and not zma_config and not correction_config else ("C" if s["answer_ok"] else "I"); s["reward"] = rr; s["adv"] = a
                 s["gen_step"] = step; s["masked"] = masked
             if sd == 0:
                 n_all_ok += all(s["answer_ok"] for s in rec["samples"]); n_all_bad += not any(s["answer_ok"] for s in rec["samples"])
@@ -1031,7 +1112,8 @@ def main():
         if stop_idle:
             break
     if rank == 0 and args.upload:
-        s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
+        if os.path.exists(metrics_path):
+            s3cp(metrics_path, f"{args.upload}/metrics.jsonl")
         subprocess.run(["bash", "-c", f"date -u +%FT%TZ | aws s3 cp - {args.upload}/TRAIN_DONE --only-show-errors"], check=False)
         subprocess.run(["bash", "-c", f"date -u +%FT%TZ | aws s3 cp - {S3_EG}/runs/{run_tag}/DONE --only-show-errors"], check=False)
     dist.barrier()

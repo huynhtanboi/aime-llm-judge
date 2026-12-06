@@ -4,6 +4,7 @@ import json
 
 from .exp01_direction_progress import judge as direction
 from .exp02_step_position import judge as position
+from .exp03_judge_correction import feedback
 
 
 def parse_verdict(content, required):
@@ -26,6 +27,8 @@ def parse_verdict(content, required):
     return found
 
 def specification(method):
+    if method == 'judge_correction':
+        return feedback.PROMPT, feedback.VERSION
     if method == 'direction_progress':
         return direction.PROMPT, direction.PROMPT_VERSION
     if method == 'step_position':
@@ -41,7 +44,8 @@ def task_hash(task):
 def make_task(rec, sample, problem, config):
     prompt, version = specification(config['experiment'])
     task = {'key': {'id': rec['id'], 'sample_idx': sample['sample_idx']},
-            'problem_idx': rec['id'], 'problem': problem, 'gt_answer': rec['gt'],
+            'problem_idx': rec['id'], 'problem': problem,
+            'gt_answer': None if config['experiment'] == 'judge_correction' else rec['gt'],
             'solution': sample['text'], 'zma': {'method': config['experiment'],
             'version': version, 'prompt_hash': hashlib.sha256(prompt.encode()).hexdigest(),
             'model': config['judge_model'], 'api': config['judge_api']}}
@@ -63,6 +67,8 @@ def messages(task):
 
 
 def decode(task, content):
+    if task['zma']['method'] == 'judge_correction':
+        return feedback.validate(parse_verdict(content, {'assessment', 'issues', 'instruction'}), task['solution'])
     if task['zma']['method'] == 'direction_progress':
         verdict = parse_verdict(content, {'direction', 'progress_level', 'valid_achievements'})
         return direction.validate(verdict, task['solution'])
