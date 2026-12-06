@@ -161,3 +161,9 @@ Fixtures under `tests/fixtures/` are hand-written. Tests cover queue task format
 Kimi thinking request parameters, reward mapping, masking, version mismatch and launch
 plans. They do not establish GPU compatibility or mathematical judge accuracy. No real
 cloud job has been launched by this implementation session; improvement is not measured.
+
+## Run log (louislzh)
+
+| Date (UTC) | Run | What | Notes |
+|---|---|---|---|
+| 2026-12-06 22:3x | `zma-20261206-e03-kimi-smoke`, `-e01-smoke`, `-e02-smoke` (+ one `-judge-0` worker each) | smoke runs, 4 updates, 4 dev problems, 1 Kimi worker / 1 shard (`config_smoke.json`) | fixes before launch: judge queue `o2-sonic-p5en-iad210` had no allocation -> `o2-ermis-p5e-sonic-tas`; `kimi26` (TP=8) -> `kimi26dp`; `MAXLEN=65536`. Both queues over-subscribed at submission (A100 -23, H200 -1; N02's six Kimi workers queued ahead) |
