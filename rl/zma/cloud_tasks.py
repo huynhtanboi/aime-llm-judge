@@ -58,9 +58,6 @@ def messages(task):
     if info['model'] != 'Kimi-K2.6' or info['api']['chat_template_kwargs'] != {'thinking': True}:
         raise ValueError('Cloud experiments require Kimi-K2.6 thinking')
     payload = {'problem': task['problem'], 'solution': task['solution']}
-    if info['method'] == 'step_position':
-        payload = {'problem': task['problem'], 'steps': [
-            {'step': i + 1, 'text': text} for i, text in enumerate(position.split_steps(task['solution']))]}
     return [{'role': 'system', 'content': prompt},
             {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]
 
@@ -70,5 +67,5 @@ def decode(task, content):
         verdict = parse_verdict(content, {'direction', 'progress_level', 'valid_achievements'})
         return direction.validate(verdict, task['solution'])
     verdict = parse_verdict(content, {'steps'})
-    position.validate(verdict, position.split_steps(task['solution']))
+    position.validate(verdict, task['solution'])
     return verdict

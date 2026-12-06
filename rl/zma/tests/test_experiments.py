@@ -24,15 +24,22 @@ class ExperimentTests(unittest.TestCase):
 
     def test_direction_partial(self):
         samples, stats = self.run_fixture('direction_progress')
-        self.assertAlmostEqual(samples[0]['zma_reward'], .075)
+        self.assertAlmostEqual(samples[0]['zma_reward'], .375)
         self.assertEqual(samples[1]['zma_reward'], 1)
         self.assertEqual(stats['zma_failed'], 0)
         self.assertAlmostEqual(sum(centered_group(samples)), 0)
 
     def test_step_partial(self):
         samples, stats = self.run_fixture('step_position')
-        self.assertAlmostEqual(samples[0]['zma_reward'], .1 * 2 / 3)
+        self.assertAlmostEqual(samples[0]['zma_reward'], .5 * 2 / 3)
         self.assertEqual(samples[1]['zma_reward'], 1)
+
+    def test_invalid_semantic_partition_masks_group(self):
+        def change(config, records):
+            records[0]['samples'][0]['zma_fixture']['steps'][0]['text'] = 'Invented step'
+        samples, stats = self.run_fixture('step_position', change)
+        self.assertEqual(stats['zma_failed'], 1)
+        self.assertEqual(centered_group(samples), [None, None])
 
     def test_unknown_masks_group(self):
         samples, stats = self.run_fixture('direction_progress',
@@ -63,7 +70,7 @@ class ExperimentTests(unittest.TestCase):
         samples, stats = self.run_fixture('direction_progress', change)
         self.assertEqual(stats['zma_shuffleable_groups'], 1)
         self.assertEqual(samples[1]['zma_reward'], 1)
-        self.assertEqual(sorted(s['zma_reward'] for s in (samples[0], samples[2])), [.025, .07500000000000001])
+        self.assertEqual(sorted(s['zma_reward'] for s in (samples[0], samples[2])), [.125, .375])
 
     def test_config_drift_refused(self):
         config = load_config(RL / 'zma/exp01_direction_progress/config.json')

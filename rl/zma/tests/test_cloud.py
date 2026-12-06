@@ -51,6 +51,32 @@ class CloudTests(unittest.TestCase):
                 self.assertEqual(stats['zma_failed'], 0)
                 self.assertGreater(rec['samples'][0]['zma_reward'], 0)
 
+    def test_semantic_steps_receive_raw_solution_and_reject_bad_coverage(self):
+        import copy
+        _, rec, task = self.inputs('step_position')
+        solution = rec['samples'][0]['text']
+        payload = json.loads(messages(task)[1]['content'])
+        self.assertEqual(payload['solution'], solution)
+        self.assertNotIn('steps', payload)
+        fixture = rec['samples'][0]['zma_fixture']
+        self.assertEqual(len(decode(task, json.dumps(fixture))['steps']), 3)
+        for mutation in ('omit', 'duplicate', 'paraphrase', 'tail', 'number', 'repair'):
+            bad = copy.deepcopy(fixture)
+            if mutation == 'omit':
+                bad['steps'][0]['text'] = bad['steps'][0]['text'][5:]
+            elif mutation == 'duplicate':
+                bad['steps'][1]['text'] = bad['steps'][0]['text']
+            elif mutation == 'paraphrase':
+                bad['steps'][0]['text'] = 'An equivalent equation is 2x + 6 = 10.'
+            elif mutation == 'tail':
+                bad['steps'][-1]['text'] = bad['steps'][-1]['text'].split('\n')[0]
+            elif mutation == 'number':
+                bad['steps'][1]['step'] = 3
+            else:
+                bad['steps'][-1]['repaired_at'] = 1
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                decode(task, json.dumps(bad))
+
     def test_messages_hash_and_thinking(self):
         _, _, task = self.inputs('direction_progress')
         self.assertEqual(len(messages(task)), 2)

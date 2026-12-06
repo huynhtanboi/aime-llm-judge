@@ -1,7 +1,7 @@
 {
   "experiment": "direction_progress",
   "mode": "outcome_progress",
-  "beta": 0.1,
+  "beta": 0.5,
   "boundary": "unrepaired",
   "judge_model": "Kimi-K2.6",
   "shuffle": false,

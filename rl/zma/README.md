@@ -7,7 +7,7 @@ Two separate experiments run on the repository's existing Kraken + S3 infrastruc
 | Experiment | Wrong-answer reward | Correct-answer reward |
 |---|---|---|
 | [exp01_direction_progress](exp01_direction_progress/) | beta * level / 4 when the route is viable; invalid route = 0 | 1 by default; optional direction_gate rejects invalid routes |
-| [exp02_step_position](exp02_step_position/) | beta * (first error boundary - 1) / total numbered steps | 1 |
+| [exp02_step_position](exp02_step_position/) | beta * (first error boundary - 1) / total Kimi-segmented semantic steps | 1 |
 
 Direction progress uses levels 0–4. Step position supports first-ever or first-unrepaired
 error (default unrepaired). Truncated/no-answer outputs score 0. Unknown judgments
@@ -38,7 +38,7 @@ Adding a new reward method also requires registering it in runtime.py and cloud_
 - Training: 16 answers per problem, 8 problems per fresh chunk, one update per chunk,
   144 updates, max 16384 tokens, lr=1e-6, KL=0.01, fixed loss denominator,
   centered advantages without std division, weight decay=0, whole-group unknown mask.
-- beta=0.1, seed=0 initially. Change copies of config.json for subsequent conditions.
+- beta=0.5, seed=0 initially. Change copies of config.json for subsequent conditions.
 
 Sampling count matches historical judged experiments; the fresh schedule and optimizer
 settings follow the newer protocol, not the old 96-problem/12-update Partial-credit run.
@@ -101,7 +101,7 @@ python3 rl/zma/exp02_step_position/submit.py --name zma-position-s0 --seed 0 --s
 ```
 
 Repeat with seeds 1 and 2 after the pilot. The shared baseline can serve both methods
-when model, seed and training protocol match. Next compare beta=0.1 versus 0.2 using
+when model, seed and training protocol match. Next compare beta=0.5 versus 0.2 using
 copied configs. Direction gating and `shuffle=true` are separate controlled follow-ups.
 Shuffle permutes known wrong-answer rewards only, preserving their within-problem
 multiset. Report how many groups have distinct, actually shuffleable rewards.

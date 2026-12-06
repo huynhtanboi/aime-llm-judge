@@ -16,13 +16,15 @@ successful submission alone does not complete the task.
 | Arm | Folder | Reward for a finished wrong answer | Reward for a correct answer |
 |---|---|---|---|
 | Shared outcome baseline | Use exp01 launcher with `--baseline` | 0 | 1 |
-| exp01 | `rl/zma/exp01_direction_progress/` | Invalid direction: 0; viable direction: `0.1 * level / 4` | 1 |
-| exp02 | `rl/zma/exp02_step_position/` | `0.1 * (k - 1) / T` | 1 |
+| exp01 | `rl/zma/exp01_direction_progress/` | Invalid direction: 0; viable direction: `0.5 * level / 4` | 1 |
+| exp02 | `rl/zma/exp02_step_position/` | `0.5 * (k - 1) / T` | 1 |
 
 For exp01, use `mode=outcome_progress`, levels 0–4, and `shuffle=false`.
 For exp02, use `boundary=unrepaired`: k is the earliest error without an explicit
-verified repair; T is the number of numbered steps. The final ANSWER line belongs to
-the final step. Invalid numbering is not repaired by silently splitting the response.
+verified repair; T is the number of semantic steps segmented by Kimi in the same call as judging.
+The final ANSWER line belongs to the final step. Python validates exact ordered coverage
+of the raw solution; missing solver numbering is not an error. Use prompt version
+`step-position-v2-semantic`, matching workers, and fresh run names; do not reuse v1 labels.
 Truncated/no-answer responses receive 0. Required unknown/failed judgments mask the
 whole training group; never convert those failures into a zero label. Neither reward
 is a calibrated percentage of mathematical completion. Both update whole trajectories.
@@ -77,7 +79,7 @@ Smoke runs have four updates and evaluate only four dev problems. Verify that al
 updates complete, evaluation and checkpoints exist, and parameters/gradients are finite.
 For both proposed methods inspect real queued tasks, raw judgments, decoded verdicts,
 and computed rewards. Check Kimi thinking settings, task hashes, S3 delivery, group
-masking, and numbered-step parsing. Confirm that at least some eligible wrong answers
+masking, and semantic-step coverage validation. Confirm that at least some eligible wrong answers
 receive informative rewards; if none do, investigate before spending on formal runs.
 
 Manually recompute reward mapping for at least 20 judged samples per method, or all
@@ -170,7 +172,7 @@ counts across arms. Report missing evaluations rather than silently dropping the
    all-wrong groups, and groups with nonzero reward variance. Plot reward distributions
    for wrong answers. Define denominators and record missing telemetry explicitly.
    Exp01: viable/invalid/unclear rates and level distribution. Exp02: T, k, k/T,
-   repairs, numbering failures, and wrong-answer/no-error conflicts.
+   repairs, segmentation/coverage failures, and wrong-answer/no-error conflicts.
 5. **Failure analysis:** inspect at least 20 examples per method, stratified across
    high/low rewards and suspicious cases. Look for verbosity inflation, trivial steps,
    late errors, unsupported transitions, and false repairs. Include problem/sample IDs,
