@@ -1,0 +1,54 @@
+{
+  "experiment": "judge_correction",
+  "judge_model": "Kimi-K2.6",
+  "seed": 0,
+  "training": {
+    "steps": 4,
+    "chunk_problems": 8,
+    "steps_per_chunk": 1,
+    "problems_per_step": 8,
+    "group_size": 16,
+    "max_tokens": 16384,
+    "lr": 1e-06,
+    "kl": 0.01,
+    "adv_norm": "none",
+    "loss_denom": "fixed",
+    "minibatch": "fixed",
+    "weight_decay": 0,
+    "eval_every": 4,
+    "ckpt_every": 1,
+    "snapshot_every": 1,
+    "unk_policy": "mask-group",
+    "eval_limit": 4
+  },
+  "judge_api": {
+    "backend": "s3",
+    "served_model": "judge",
+    "chat_template_kwargs": {
+      "thinking": true
+    },
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "max_tokens": 32768,
+    "seed": 0,
+    "timeout": 3600,
+    "trunc_retries": 2
+  },
+  "cloud": {
+    "judge_prefix": "zma-20261207b-e03-kimi-smoke",
+    "judge_shards": 1,
+    "judge_workers": 1,
+    "judge_timeout": 14400,
+    "judge_wait_exit": 0,
+    "training_queue": "o2-speech-p4-iad-sonic-tas",
+    "judge_queue": "o2-ermis-p5e-sonic-tas",
+    "solver_model": "Qwen3.5-9B"
+  },
+  "feedback_arm": "kimi",
+  "eval_feedback_arms": [
+    "generic",
+    "kimi"
+  ],
+  "initial_max_tokens": 16384,
+  "max_context_tokens": 49152
+}

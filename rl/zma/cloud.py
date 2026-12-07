@@ -41,7 +41,7 @@ def plan(config, name, config_path, baseline=False, kind='all'):
                    'NSHARDS': str(cloud['judge_shards']), 'SHARD': str(i % cloud['judge_shards']),
                    'IDLE_MIN': '60', 'TAKE': '2', 'PRIORITY': 'NORMAL',
                    # 16k-token solutions + the 8k judge prompt + 32k thinking output exceed the 49k default context
-                   'MAXLEN': '65536'}
+                   'MAXLEN': str(max(65536, api['max_tokens'] + 32768))}
             # kimi26dp (TP=1 x DP=8 + expert parallel): Kimi's MLA KV cache is replicated under TP=8, which cut the
             # throughput of the TP=8 variant to a quarter (10/26 measurement); CONC is set by the kimi26dp profile
             jobs.append({'kind': 'worker', 'env': env, 'command': [
