@@ -1,0 +1,137 @@
+"""Devdsk watchdog for the S3 judge queues: when a queue has tasks that no live worker is judging, submit new Kimi
+workers. Fixes the recurring trap where workers idle-exit (60 min, platform rule) while trainers are evicted or slow,
+and the returning trainers then wait for a judge that no longer exists (12/5 and 12/6: N02 lost ~13 h each time).
+
+    nohup setsid python3 rl/kraken/judge_watchdog.py --prefix qn --prefix zma-20261206-e03-kimi-s0 ... > ~/lamx/wd/watchdog.log 2>&1 &
+
+Every --interval seconds, per prefix: list judge_in/<prefix>/*.jsonl.gz; a task is OPEN when fewer than --nshards .done
+markers exist under judge_claims/<prefix>/<task>/ and no claim marker was written in the last --stale minutes. Live
+workers = jobs named <worker-base>-* (recorded in ~/lamx/wd/<prefix>.workers) whose Kraken status is RUNNING/PENDING/
+QUEUED/RESTARTING. If OPEN tasks exist and live workers < --min-workers, submit the difference (round-robin shards) via
+rl/kraken/submit_judge.sh from --repo (a clean checkout; sync_code refuses dirty trees). AWS credentials come from
+AWS_CONFIG_FILE=~/lamx/wd/aws_config, whose profile uses `ada credentials print` as credential_process (needs a valid
+Midway cookie: run mwinit daily). Never touches trainers; never submits to queues other than the sonic H200/B200 ones.
+"""
+import argparse
+import json
+import os
+import subprocess
+import time
+
+HOME = os.path.expanduser("~")
+WD = os.path.join(HOME, "lamx", "wd")
+EG = "s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime"
+ENV = {**os.environ, "AWS_CONFIG_FILE": os.path.join(WD, "aws_config"), "AWS_PROFILE": "wd",
+       "AWS_SHARED_CREDENTIALS_FILE": "/nonexistent"}
+ENV.pop("AWS_SESSION_TOKEN", None); ENV.pop("AWS_ACCESS_KEY_ID", None); ENV.pop("AWS_SECRET_ACCESS_KEY", None)
+
+
+def sh(cmd, **kw):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, env=ENV, **kw)
+
+
+def s3ls(prefix):
+    out = sh(f"aws s3 ls '{prefix}'").stdout
+    rows = []
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) >= 4:
+            rows.append((p[0] + " " + p[1], p[-1]))
+        elif len(p) >= 2 and p[0] == "PRE":
+            rows.append((None, p[1].rstrip("/")))
+    return rows
+
+
+def open_tasks(prefix, nshards, stale_min, max_age_h=72):
+    """Tasks posted in the last max_age_h hours that are not finished and have had no claim activity for stale_min."""
+    now = time.mktime(time.gmtime(time.time()))
+    tasks = {}
+    for ts, n in s3ls(f"{EG}/judge_in/{prefix}/"):
+        if ts and n.endswith(".jsonl.gz") and not n.startswith("_"):
+            posted = time.mktime(time.strptime(ts, "%Y-%m-%d %H:%M:%S"))
+            if now - posted < max_age_h * 3600:
+                tasks[n[:-len(".jsonl.gz")]] = posted
+    if not tasks:
+        return []
+    # one recursive listing of all claim markers of this prefix instead of one listing per task
+    out = sh(f"aws s3 ls --recursive '{EG}/judge_claims/{prefix}/'").stdout
+    done, newest = {}, {}
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) < 4:
+            continue
+        key = p[-1]; parts = key.split("/")
+        if len(parts) < 2:
+            continue
+        task, marker = parts[-2], parts[-1]
+        ts = time.mktime(time.strptime(p[0] + " " + p[1], "%Y-%m-%d %H:%M:%S"))
+        newest[task] = max(newest.get(task, 0.0), ts)
+        if marker.endswith(".done"):
+            done[task] = done.get(task, 0) + 1
+    res = []
+    for t, posted in tasks.items():
+        if done.get(t, 0) >= nshards:
+            continue
+        age_min = (now - max(newest.get(t, 0.0), posted)) / 60
+        if age_min > stale_min:
+            res.append((t, done.get(t, 0), round(age_min)))
+    return res
+
+
+def job_status(name):
+    out = sh(f"source ~/.lf_env >/dev/null 2>&1; kraken jobs describe -p obsidian -j {name} 2>&1 | grep -E '^\\s+status: ' | tail -1").stdout
+    return out.strip().split(":")[-1].strip() if out.strip() else "UNKNOWN"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--prefix", action="append", required=True, help="judge queue prefix, optionally prefix:nshards (repeatable)")
+    ap.add_argument("--repo", default=os.path.join(HOME, "projects", "aime-llm-judge"))
+    ap.add_argument("--queue", default="o2-ermis-p5e-sonic-tas")
+    ap.add_argument("--nshards", type=int, default=8)
+    ap.add_argument("--min-workers", type=int, default=4)
+    ap.add_argument("--max-workers", type=int, default=8)
+    ap.add_argument("--stale", type=int, default=20, help="minutes without a new claim marker before a task counts as open")
+    ap.add_argument("--interval", type=int, default=600)
+    ap.add_argument("--once", action="store_true")
+    args = ap.parse_args()
+    os.makedirs(WD, exist_ok=True)
+    while True:
+        for spec in args.prefix:
+            prefix, _, ns = spec.partition(":")
+            nshards = int(ns) if ns else args.nshards
+            base = "louislzh-aime-jqn" if prefix == "qn" else f"{prefix}-judge"
+            state_path = os.path.join(WD, f"{prefix}.workers.json")
+            state = json.load(open(state_path)) if os.path.exists(state_path) else {"workers": [], "counter": 0}
+            alive = []
+            for w in state["workers"]:
+                st = job_status(w)
+                if st in ("RUNNING", "PENDING", "QUEUED", "RESTARTING", "CREATED", "UNKNOWN"):
+                    alive.append(w)
+            state["workers"] = alive
+            opened = open_tasks(prefix, nshards, args.stale)
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), prefix, f"open tasks {len(opened)}", opened[:3],
+                  f"live workers {len(alive)}", flush=True)
+            want = args.min_workers if prefix == "qn" else 1          # zma queues carry ~20 judgements per round
+            if opened and len(alive) < want:
+                need = want - len(alive)
+                for i in range(need):
+                    state["counter"] += 1
+                    name = f"{base}-wd{state['counter']}"
+                    shard = (state["counter"] - 1) % nshards
+                    cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && QUEUE={args.queue} QUEUE_PREFIX={prefix} "
+                           f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE=2 IDLE_MIN=60 MAXLEN=65536 "
+                           f"MAXTOK=32768 THINK=1 bash rl/kraken/submit_judge.sh {name} kimi26dp ''")
+                    r = sh(cmd)
+                    ok = "Successfully submitted" in r.stdout
+                    print("  submit", name, "shard", shard, "OK" if ok else "FAILED: " + (r.stdout + r.stderr)[-300:], flush=True)
+                    if ok:
+                        state["workers"].append(name)
+            json.dump(state, open(state_path, "w"))
+        if args.once:
+            break
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    main()
