@@ -40,9 +40,8 @@ def validate(verdict, solution):
     rows = verdict["steps"]
     if not isinstance(rows, list) or not rows:
         raise ValueError("Judge must return nonempty semantic steps")
-    # Coverage is checked on the canonical text (no backslashes / whitespace, see runtime.canon): JSON decoding of
-    # Kimi's unescaped LaTeX turns `\frac` into form-feed + "rac", so byte-exact coverage rejected every judged
-    # solution (12/6). Letters, digits and symbols must still appear in order without omissions or edits.
+    # Coverage is checked whitespace-insensitively (text.canon); the LaTeX-escape problem is handled before JSON
+    # decoding (text.repair_json_escapes). Mathematical content must appear in order without omissions or edits.
     source = canon(solution)
     cursor = 0
     for number, row in enumerate(rows, 1):

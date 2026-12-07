@@ -5,6 +5,7 @@ import json
 from .exp01_direction_progress import judge as direction
 from .exp02_step_position import judge as position
 from .exp03_judge_correction import feedback
+from .text import repair_json_escapes
 
 
 def _balanced_chunks(content):
@@ -21,19 +22,17 @@ def _balanced_chunks(content):
                     break
 
 
-def parse_verdict(content, required):
-    """Last JSON object in `content` that has all `required` keys. Thinking models draft objects before the final one,
-    and Kimi quotes LaTeX inside strings, which leaves invalid escapes such as \\sqrt or \\cdot: a chunk that does not
-    parse as-is is retried after judge._repair_invalid_escapes (12/6: 96% of exp01 verdicts and ~30% of exp03 feedback
-    failed to parse before this repair)."""
-    import judge as J
+def parse_verdict(content, required, source=""):
+    """Last JSON object in `content` that has all `required` keys. Thinking models draft objects before the final one;
+    Kimi leaves LaTeX backslashes unescaped inside strings, so every chunk is passed through text.repair_json_escapes
+    (with the solver text as oracle for the ambiguous escapes) before json.loads."""
     found = None
     for chunk in _balanced_chunks(content):
         try:
-            value = json.loads(chunk)
+            value = json.loads(repair_json_escapes(chunk, source))
         except json.JSONDecodeError:
             try:
-                value = json.loads(J._repair_invalid_escapes(chunk))
+                value = json.loads(chunk)
             except json.JSONDecodeError:
                 continue
         if isinstance(value, dict) and required.issubset(value):
@@ -84,10 +83,10 @@ def messages(task):
 
 def decode(task, content):
     if task['zma']['method'] == 'judge_correction':
-        return feedback.validate(parse_verdict(content, {'assessment', 'issues', 'instruction'}), task['solution'])
+        return feedback.validate(parse_verdict(content, {'assessment', 'issues', 'instruction'}, task['solution']), task['solution'])
     if task['zma']['method'] == 'direction_progress':
-        verdict = parse_verdict(content, {'direction', 'progress_level', 'valid_achievements'})
+        verdict = parse_verdict(content, {'direction', 'progress_level', 'valid_achievements'}, task['solution'])
         return direction.validate(verdict, task['solution'])
-    verdict = parse_verdict(content, {'steps'})
+    verdict = parse_verdict(content, {'steps'}, task['solution'])
     position.validate(verdict, task['solution'])
     return verdict
