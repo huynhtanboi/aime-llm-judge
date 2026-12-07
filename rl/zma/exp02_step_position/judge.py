@@ -3,6 +3,8 @@ import math
 import sys
 from pathlib import Path
 
+from ..text import canon, quote_in
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common import answer_ok, extract_answer_strict
 
@@ -38,6 +40,10 @@ def validate(verdict, solution):
     rows = verdict["steps"]
     if not isinstance(rows, list) or not rows:
         raise ValueError("Judge must return nonempty semantic steps")
+    # Coverage is checked on the canonical text (no backslashes / whitespace, see runtime.canon): JSON decoding of
+    # Kimi's unescaped LaTeX turns `\frac` into form-feed + "rac", so byte-exact coverage rejected every judged
+    # solution (12/6). Letters, digits and symbols must still appear in order without omissions or edits.
+    source = canon(solution)
     cursor = 0
     for number, row in enumerate(rows, 1):
         if type(row["step"]) is not int or row["step"] != number:
@@ -45,17 +51,14 @@ def validate(verdict, solution):
         text = row["text"]
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Each step needs an exact nonempty source excerpt")
-        # Ignore boundary whitespace only; never normalize mathematical content.
-        text = text.strip()
-        while cursor < len(solution) and solution[cursor].isspace():
-            cursor += 1
-        if not solution.startswith(text, cursor):
+        ctext = canon(text)
+        if not ctext or not source.startswith(ctext, cursor):
             raise ValueError("Steps must cover the source in order without omissions or edits")
-        cursor += len(text)
+        cursor += len(ctext)
         if row["status"] not in ("correct", "error", "unclear") or not row["reason"].strip():
             raise ValueError("Invalid step status or reason")
         quote = row["evidence"]
-        if not isinstance(quote, str) or quote not in text or (row["status"] == "error" and not quote.strip()):
+        if not isinstance(quote, str) or (quote.strip() and not quote_in(quote, text)) or (row["status"] == "error" and not quote.strip()):
             raise ValueError("Error evidence must quote the corresponding step")
         repair = row["repaired_at"]
         if repair is not None and (row["status"] != "error" or type(repair) is not int
@@ -63,7 +66,7 @@ def validate(verdict, solution):
             raise ValueError("Invalid repair reference")
         if repair is not None and rows[repair - 1]["status"] != "correct":
             raise ValueError("A repair must point to a verified correct step")
-    if solution[cursor:].strip():
+    if source[cursor:]:
         raise ValueError("Semantic steps omit the end of the solution")
 
 

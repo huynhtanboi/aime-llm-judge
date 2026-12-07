@@ -122,3 +122,4 @@ def centered_group(samples):
         return [None] * len(rewards)
     mean = sum(rewards) / len(rewards)
     return [r - mean for r in rewards]
+

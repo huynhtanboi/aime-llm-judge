@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from ..text import quote_in
+
 from common import build_messages
 
 VERSION = 'judge-correction-v1'
@@ -40,8 +42,8 @@ def validate(value, solution):
         for field in ('evidence', 'reason', 'suggestion'):
             if not isinstance(issue[field], str) or not issue[field].strip():
                 raise ValueError('Invalid feedback issue')
-        if issue['evidence'] not in solution:
-            raise ValueError('Feedback evidence is not in the initial response')
+        if not quote_in(issue['evidence'], solution):
+            raise ValueError('Feedback evidence is not in the initial response (compared without backslashes/whitespace)')
     return value
 
 

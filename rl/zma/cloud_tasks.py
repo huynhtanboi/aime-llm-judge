@@ -7,21 +7,37 @@ from .exp02_step_position import judge as position
 from .exp03_judge_correction import feedback
 
 
+def _balanced_chunks(content):
+    """Brace-balanced {...} chunks in order of appearance."""
+    for start in (i for i, ch in enumerate(content) if ch == '{'):
+        depth = 0
+        for i, ch in enumerate(content[start:], start):
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    yield content[start:i + 1]
+                    break
+
+
 def parse_verdict(content, required):
-    # Thinking models can draft JSON before the final answer. Keep the last matching object.
-    decoder = json.JSONDecoder()
-    found, offset = None, 0
-    while offset < len(content):
-        start = content.find('{', offset)
-        if start < 0:
-            break
+    """Last JSON object in `content` that has all `required` keys. Thinking models draft objects before the final one,
+    and Kimi quotes LaTeX inside strings, which leaves invalid escapes such as \\sqrt or \\cdot: a chunk that does not
+    parse as-is is retried after judge._repair_invalid_escapes (12/6: 96% of exp01 verdicts and ~30% of exp03 feedback
+    failed to parse before this repair)."""
+    import judge as J
+    found = None
+    for chunk in _balanced_chunks(content):
         try:
-            value, length = decoder.raw_decode(content[start:])
-            if isinstance(value, dict) and required.issubset(value):
-                found = value
-            offset = start + length
+            value = json.loads(chunk)
         except json.JSONDecodeError:
-            offset = start + 1
+            try:
+                value = json.loads(J._repair_invalid_escapes(chunk))
+            except json.JSONDecodeError:
+                continue
+        if isinstance(value, dict) and required.issubset(value):
+            found = value
     if found is None:
         raise ValueError('No matching final verdict JSON found')
     return found

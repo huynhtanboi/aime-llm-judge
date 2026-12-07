@@ -201,8 +201,8 @@ def main():
             except (ValueError, KeyError, TypeError, AttributeError):
                 row.update(process_ok=False, num_steps=None, errors=[],
                            judge_error=f"unparseable ({resp['finish_reason']}, {len(resp['content'])} chars)")
-        if resp is not None and t.get('zma', {}).get('method') == 'judge_correction':
-            row['raw_feedback'] = resp['content']
+        if resp is not None and (t.get('zma', {}).get('method') == 'judge_correction' or (t.get('zma') and row.get('judge_error'))):
+            row['raw_feedback'] = resp['content'][:60000]      # keep the raw text of every failed ZMA verdict for diagnosis
         if resp is not None:
             row.update({k: resp[k] for k in ("finish_reason", "prompt_tokens", "completion_tokens", "reasoning_chars")})
         with lock:
