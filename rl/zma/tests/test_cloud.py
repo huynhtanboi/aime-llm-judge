@@ -67,7 +67,9 @@ class CloudTests(unittest.TestCase):
         self.assertNotIn('steps', payload)
         fixture = rec['samples'][0]['zma_fixture']
         self.assertEqual(len(decode(task, json.dumps(fixture))['steps']), 3)
-        for mutation in ('omit', 'duplicate', 'paraphrase', 'tail', 'number', 'repair'):
+        # amendment 12/7: small omissions ('omit' 5 chars, 'tail' one line) are tolerated by the 80% coverage rule
+        # and recorded as verdict['coverage']; gross problems must still raise
+        for mutation in ('duplicate', 'paraphrase', 'number', 'repair'):
             bad = copy.deepcopy(fixture)
             if mutation == 'omit':
                 bad['steps'][0]['text'] = bad['steps'][0]['text'][5:]

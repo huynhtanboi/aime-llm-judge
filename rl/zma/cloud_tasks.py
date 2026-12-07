@@ -5,7 +5,7 @@ import json
 from .exp01_direction_progress import judge as direction
 from .exp02_step_position import judge as position
 from .exp03_judge_correction import feedback
-from .text import repair_json_escapes
+from .text import repair_json_escapes, repair_json_glue
 
 
 def _balanced_chunks(content):
@@ -24,17 +24,33 @@ def _balanced_chunks(content):
 
 def parse_verdict(content, required, source=""):
     """Last JSON object in `content` that has all `required` keys. Thinking models draft objects before the final one;
-    Kimi leaves LaTeX backslashes unescaped inside strings, so every chunk is passed through text.repair_json_escapes
-    (with the solver text as oracle for the ambiguous escapes) before json.loads."""
+    Kimi leaves LaTeX backslashes unescaped inside strings and sometimes glues two quoted excerpts with ` and `, so the
+    text is repaired (text.repair_json_escapes with the solver text as oracle, text.repair_json_glue) before decoding.
+    Objects are located with raw_decode from every `{` (robust to stray braces inside strings), falling back to
+    brace-balanced chunks."""
+    fixed = repair_json_glue(repair_json_escapes(content, source))
+    decoder = json.JSONDecoder()
     found = None
-    for chunk in _balanced_chunks(content):
-        try:
-            value = json.loads(repair_json_escapes(chunk, source))
-        except json.JSONDecodeError:
+    for text in (fixed, content):
+        offset = 0
+        while offset < len(text):
+            start = text.find('{', offset)
+            if start < 0:
+                break
             try:
-                value = json.loads(chunk)
+                value, length = decoder.raw_decode(text[start:])
+                if isinstance(value, dict) and required.issubset(value):
+                    found = value
+                offset = start + length
             except json.JSONDecodeError:
-                continue
+                offset = start + 1
+        if found is not None:
+            return found
+    for chunk in _balanced_chunks(fixed):
+        try:
+            value = json.loads(chunk)
+        except json.JSONDecodeError:
+            continue
         if isinstance(value, dict) and required.issubset(value):
             found = value
     if found is None:

@@ -42,8 +42,9 @@ def validate(value, solution):
         for field in ('evidence', 'reason', 'suggestion'):
             if not isinstance(issue[field], str) or not issue[field].strip():
                 raise ValueError('Invalid feedback issue')
-        if not quote_in(issue['evidence'], solution):
-            raise ValueError('Feedback evidence is not in the initial response (compared without backslashes/whitespace)')
+        # Amendment 12/7: paraphrased quotes no longer reject the feedback (they are still useful to the solver);
+        # the verification flag is recorded for the leakage / quality audit.
+        issue['evidence_verified'] = quote_in(issue['evidence'], solution)
     return value
 
 

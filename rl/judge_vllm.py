@@ -182,6 +182,19 @@ def main():
             resp2, err2 = call(url, t, args, seed_offset=k + 1)
             if resp2 is not None:
                 resp, err = resp2, err2
+        if "zma" in t and resp is not None and resp["finish_reason"] != "length":
+            # ZMA verdicts are structured JSON with quoted excerpts; Kimi mis-formats ~25% of them (glued or doubled
+            # quote strings, no final object). Re-sample with a new seed up to parse_retries times (default 2) and keep
+            # the first decodable answer, so a format slip does not mask a whole training group.
+            from zma.cloud_tasks import decode
+            for k in range(t["zma"].get("api", {}).get("parse_retries", 2)):
+                try:
+                    decode(t, resp["content"]); break
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    resp2, err2 = call(url, t, args, seed_offset=100 + k)
+                    if resp2 is not None and resp2["finish_reason"] != "length":
+                        resp, err = resp2, err2
+                        resp["parse_retries"] = k + 1
         row = dict(t["key"]); row["_key"] = sorted(t["key"])
         if "ref_process_ok" in t:
             row["ref_process_ok"] = t["ref_process_ok"]
@@ -198,13 +211,17 @@ def main():
                 else:
                     v = extract_last_verdict(resp["content"])
                     row.update(process_ok=not v.get("errors"), num_steps=v.get("num_steps"), errors=v.get("errors", []), judge_error=None)
-            except (ValueError, KeyError, TypeError, AttributeError):
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                # ZMA verdicts: say WHY (JSON not found vs. validation rule), so failure modes are visible in the logs
+                why = f": {type(exc).__name__}: {str(exc)[:120]}" if "zma" in t else ""
                 row.update(process_ok=False, num_steps=None, errors=[],
-                           judge_error=f"unparseable ({resp['finish_reason']}, {len(resp['content'])} chars)")
+                           judge_error=f"unparseable ({resp['finish_reason']}, {len(resp['content'])} chars){why}")
         if resp is not None and (t.get('zma', {}).get('method') == 'judge_correction' or (t.get('zma') and row.get('judge_error'))):
             row['raw_feedback'] = resp['content'][:60000]      # keep the raw text of every failed ZMA verdict for diagnosis
         if resp is not None:
             row.update({k: resp[k] for k in ("finish_reason", "prompt_tokens", "completion_tokens", "reasoning_chars")})
+            if resp.get("parse_retries"):
+                row["parse_retries"] = resp["parse_retries"]
         with lock:
             out = outs[name]
             out.write(json.dumps(row, ensure_ascii=False) + "\n"); out.flush()

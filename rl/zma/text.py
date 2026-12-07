@@ -34,6 +34,15 @@ def repair_json_escapes(content, source=""):
     return "".join(out)
 
 
+_GLUE = re.compile(r'"\s+(?:and|&|;)\s+"')
+
+
+def repair_json_glue(content):
+    """Kimi sometimes glues two quoted excerpts: `"evidence": "...37" and "r = ...37"` (7 of 22 exp01 verdicts on 12/7).
+    In valid JSON a closing quote is never followed by ` and `, so joining the two literals with ` ... ` is safe."""
+    return _GLUE.sub(" ... ", content)
+
+
 _WS = re.compile(r"\s+")
 
 
@@ -42,5 +51,29 @@ def canon(text):
     return _WS.sub("", text)
 
 
-def quote_in(quote, text):
-    return bool(canon(quote)) and canon(quote) in canon(text)
+_ELLIPSIS = re.compile(r"\.{3,}|…|\[\.\.\.\]|\[…\]")
+
+
+def math_canon(text):
+    """Looser form for mathematical paraphrase: drop whitespace, `$`, braces, parentheses and backslashes. Kimi quotes
+    `$W > L$` as `W > L` and `$\\frac{6!}{1!1!4!}$` as `6!/(1!1!4!)`; letters, digits and operators still have to match."""
+    return re.sub(r"[\s$\\{}()\[\]]", "", text)
+
+
+def quote_in(quote, text, loose=True):
+    """True when `quote` occurs in `text` (whitespace-insensitive; with loose=True also ignoring `$`, braces and
+    backslashes). Judges abbreviate long quotes with an ellipsis
+    ("Consider the mapping ... the number of outcomes"; 12/7: every exp01 verdict with such a quote was rejected), so the
+    quote is split at ellipses and each piece must occur in order."""
+    norm = math_canon if loose else canon
+    pieces = [norm(p) for p in _ELLIPSIS.split(quote)]
+    pieces = [p for p in pieces if p]
+    if not pieces:
+        return False
+    hay, cursor = norm(text), 0
+    for piece in pieces:
+        i = hay.find(piece, cursor)
+        if i < 0:
+            return False
+        cursor = i + len(piece)
+    return True

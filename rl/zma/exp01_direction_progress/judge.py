@@ -54,9 +54,19 @@ def validate(result, solution):
             raise ValueError(key + " must be a list")
     if level is not None and level > 0 and not result["valid_achievements"]:
         raise ValueError("Positive progress requires evidence of valid achievements")
+    # Amendment 12/7: Kimi paraphrases or abbreviates quotes (drops `$`, writes 6!/(1!1!4!) for \frac{6!}{1!1!4!},
+    # uses "..."), so 15 of 22 otherwise valid verdicts in the first smoke were rejected and their groups masked.
+    # Evidence is now VERIFIED AND RECORDED per item (evidence_verified: true/false) instead of rejecting the verdict;
+    # an item with no evidence string at all is still an error. The reward uses direction and level only; the
+    # verification rate is reported with the run and unverified items are kept for the human audit.
+    verified = 0
     for item in result["valid_achievements"] + result["errors"]:
-        quote = item["evidence"]
-        if not isinstance(quote, str) or not quote.strip() or not quote_in(quote, solution):
-            raise ValueError("Evidence must be a nonempty exact quote from the solution (compared without backslashes/whitespace)")
+        quote = item.get("evidence")
+        if not isinstance(quote, str) or not quote.strip():
+            raise ValueError("Each achievement / error needs a nonempty evidence quote")
+        item["evidence_verified"] = quote_in(quote, solution)
+        verified += item["evidence_verified"]
+    result["evidence_verified"] = verified
+    result["evidence_total"] = len(result["valid_achievements"]) + len(result["errors"])
     result["prompt_version"] = PROMPT_VERSION
     return result

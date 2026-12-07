@@ -179,9 +179,13 @@ class CorrectionTests(unittest.TestCase):
         task = make_task(rec, {'sample_idx': 0, 'text': 'x = 3'}, 'Solve this.', self.config)
         self.assertIsNone(task['gt_answer'])
         self.assertNotIn('987', json.dumps(messages(task)))
-        self.assertEqual(decode(task, json.dumps(self.feedback)), self.feedback)
+        decoded = decode(task, json.dumps(self.feedback))
+        for issue in decoded['issues']:
+            self.assertTrue(issue.pop('evidence_verified'))      # amendment 12/7: verification flag recorded per issue
+        self.assertEqual(decoded, self.feedback)
         bad = copy.deepcopy(self.feedback); bad['issues'][0]['evidence'] = 'invented'
-        with self.assertRaises(ValueError): validate(bad, 'x = 3')
+        # amendment 12/7: an unverifiable quote is kept and flagged instead of rejecting the feedback
+        self.assertFalse(validate(bad, 'x = 3')['issues'][0]['evidence_verified'])
         uncertain = {'assessment': 'uncertain', 'issues': [], 'instruction': 'Please verify.'}
         self.assertEqual(validate(uncertain, 'x = 3'), uncertain)
         task['zma']['version'] = 'old'
