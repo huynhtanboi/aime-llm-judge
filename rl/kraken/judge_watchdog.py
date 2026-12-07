@@ -83,6 +83,36 @@ def job_status(name):
     return out.strip().split(":")[-1].strip() if out.strip() else "UNKNOWN"
 
 
+def resume_trainers(args):
+    if not os.path.exists(args.resume_file):
+        return
+    entries = json.load(open(args.resume_file))
+    changed = False
+    for e in entries:
+        run = e["run"]
+        chain = e.setdefault("chain", [run])
+        if sh(f"aws s3 ls '{EG}/runs/{run}/DONE'").stdout.strip():
+            if not e.get("done"):
+                print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), run, "DONE", flush=True); e["done"] = True; changed = True
+            continue
+        newest = chain[-1]
+        st = job_status(newest)
+        if st not in ("STOPPED", "FAILED"):
+            continue
+        nxt = f"{run}-r{len(chain)}"
+        cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && QUEUE={e['queue']} RESUME_JOB={newest} SCHED={e['sched']} "
+               f"LR={e.get('lr', '1e-6')} KL={e.get('kl', '0.01')} bash rl/kraken/submit_n.sh {nxt} {e['cond']} {e['seed']} "
+               f"'{e.get('extra', '--judge-timeout 28800')}'")
+        r = sh(cmd)
+        ok = "Successfully submitted" in r.stdout
+        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), run, f"newest {newest} is {st}: resubmitted as {nxt}",
+              "OK" if ok else "FAILED: " + (r.stdout + r.stderr)[-300:], flush=True)
+        if ok:
+            chain.append(nxt); changed = True
+    if changed:
+        json.dump(entries, open(args.resume_file, "w"), indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prefix", action="append", required=True, help="judge queue prefix, optionally prefix:nshards (repeatable)")
@@ -94,9 +124,14 @@ def main():
     ap.add_argument("--stale", type=int, default=20, help="minutes without a new claim marker before a task counts as open")
     ap.add_argument("--interval", type=int, default=600)
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--resume-file", default=os.path.join(WD, "resume.json"),
+                    help="JSON list of PLAN_N trainer runs to keep alive: {run, cond, seed, sched, queue, extra}. When the "
+                    "newest job of a run is STOPPED/FAILED (platform idle kill while waiting for the judge) and the run "
+                    "has no DONE marker, resubmit <run>-r<k> with RESUME_JOB=<newest job> through rl/kraken/submit_n.sh")
     args = ap.parse_args()
     os.makedirs(WD, exist_ok=True)
     while True:
+        resume_trainers(args)
         for spec in args.prefix:
             prefix, _, ns = spec.partition(":")
             nshards = int(ns) if ns else args.nshards
