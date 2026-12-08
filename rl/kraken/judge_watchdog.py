@@ -99,8 +99,20 @@ def resume_trainers(args):
         st = job_status(newest)
         if st not in ("STOPPED", "FAILED"):
             continue
+        # crash-loop guard (12/8: two Block runs stopped before their first checkpoint were resubmitted six times, each
+        # burning 40 restarts): a STOPPED job is the expected idle kill; two FAILED jobs in a row block the run until a
+        # human looks at it
+        e["fails"] = e.get("fails", 0) + 1 if st == "FAILED" else 0
+        if e["fails"] > 2:
+            if not e.get("blocked"):
+                e["blocked"] = True; changed = True
+                print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), run, f"BLOCKED: {newest} FAILED {e['fails']} times in a row",
+                      flush=True)
+            continue
         nxt = f"{run}-r{len(chain)}"
-        cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && QUEUE={e['queue']} RESUME_JOB={newest} SCHED={e['sched']} "
+        # ALLOW_FRESH=1: a predecessor stopped before its first checkpoint restarts at step 0 under the same run tag and
+        # replays its saved chunks and verdicts (pod_onpolicy.sh refuses this by default)
+        cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && ALLOW_FRESH=1 QUEUE={e['queue']} RESUME_JOB={newest} SCHED={e['sched']} "
                f"LR={e.get('lr', '1e-6')} KL={e.get('kl', '0.01')} bash rl/kraken/submit_n.sh {nxt} {e['cond']} {e['seed']} "
                f"'{e.get('extra', '--judge-timeout 28800')}'")
         r = sh(cmd)
