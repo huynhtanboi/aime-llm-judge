@@ -112,7 +112,8 @@ def resume_trainers(args):
         nxt = f"{run}-r{len(chain)}"
         # ALLOW_FRESH=1: a predecessor stopped before its first checkpoint restarts at step 0 under the same run tag and
         # replays its saved chunks and verdicts (pod_onpolicy.sh refuses this by default)
-        cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && ALLOW_FRESH=1 QUEUE={e['queue']} RESUME_JOB={newest} SCHED={e['sched']} "
+        cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && ALLOW_FRESH=1 PRIORITY={e.get('priority', 'LOW')} QUEUE={e['queue']} "
+               f"RESUME_JOB={newest} SCHED={e['sched']} "
                f"LR={e.get('lr', '1e-6')} KL={e.get('kl', '0.01')} bash rl/kraken/submit_n.sh {nxt} {e['cond']} {e['seed']} "
                f"'{e.get('extra', '--judge-timeout 28800')}'")
         r = sh(cmd)
@@ -137,12 +138,16 @@ def main():
     ap.add_argument("--max-workers", type=int, default=8)
     ap.add_argument("--stale", type=int, default=20, help="minutes without a new claim marker before a task counts as open")
     ap.add_argument("--interval", type=int, default=600)
+    ap.add_argument("--urgent-prefix", action="append", default=None,
+                    help="judge prefixes of urgent experiments (default: qn = N02): their workers are submitted at NORMAL "
+                    "priority, all others at LOW (user 12/8: non-urgent LOW, urgent NORMAL)")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--resume-file", default=os.path.join(WD, "resume.json"),
                     help="JSON list of PLAN_N trainer runs to keep alive: {run, cond, seed, sched, queue, extra}. When the "
                     "newest job of a run is STOPPED/FAILED (platform idle kill while waiting for the judge) and the run "
                     "has no DONE marker, resubmit <run>-r<k> with RESUME_JOB=<newest job> through rl/kraken/submit_n.sh")
     args = ap.parse_args()
+    args.urgent_prefix = args.urgent_prefix or ["qn"]
     os.makedirs(WD, exist_ok=True)
     while True:
         resume_trainers(args)
@@ -171,7 +176,8 @@ def main():
                     repo = args.repo_zma if (prefix.startswith("zma-") and args.repo_zma) else args.repo
                     # zma exp02 judgements need the 64k output budget its config asks for
                     maxtok = 65536 if "-e02-" in prefix else 32768
-                    cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{repo}' && QUEUE={args.queue} QUEUE_PREFIX={prefix} "
+                    prio = "NORMAL" if prefix in args.urgent_prefix else "LOW"
+                    cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{repo}' && PRIORITY={prio} QUEUE={args.queue} QUEUE_PREFIX={prefix} "
                            f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE=2 IDLE_MIN=60 MAXLEN={maxtok + 32768} "
                            f"MAXTOK={maxtok} THINK=1 bash rl/kraken/submit_judge.sh {name} kimi26dp ''")
                     r = sh(cmd)
