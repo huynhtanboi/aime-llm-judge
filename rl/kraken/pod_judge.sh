@@ -111,10 +111,13 @@ while :; do
   # 4 workers 6 each, instead of the first worker grabbing $TAKE (11/9 round 2: 155 / 451 / 610 / 554 requests)
   take=$TAKE
   if [ -n "${QUEUE_PREFIX:-}" ]; then
+    # one listing of all .done markers instead of one `aws s3 ls` per (task, shard): task files stay in the prefix after
+    # they are judged, and with 370 files x 8 shards the per-unit scan (~0.7 s each) took 35+ min after every restart or
+    # preemption before the first claim (12/8). If the listing fails the per-unit checks below still decide correctly.
+    while read -r k; do FINISHED[$k]=1; done < <({ aws s3 ls --recursive "$CLAIMS/" 2>/dev/null || true; } | awk '{print $4}' | sed -n "s#^.*/judge_claims/${QUEUE_PREFIX}/\(.*\)\.done\$#\1#p")
     unfinished=0
     for t in "${all_tasks[@]}"; do for sh in $(seq 0 $((NSHARDS - 1))); do
-      [ -n "${FINISHED[$t/$sh]:-}" ] && continue
-      if aws s3 ls "$CLAIMS/$t/$sh.done" >/dev/null 2>&1; then FINISHED[$t/$sh]=1; else unfinished=$((unfinished + 1)); fi
+      [ -n "${FINISHED[$t/$sh]:-}" ] || unfinished=$((unfinished + 1))
     done; done
     if [ $unfinished -gt 0 ]; then
       alive=$(n_alive); cap=$(( (unfinished + alive - 1) / alive ))
