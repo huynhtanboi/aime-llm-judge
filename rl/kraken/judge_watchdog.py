@@ -27,6 +27,35 @@ ENV = {**os.environ, "AWS_CONFIG_FILE": os.path.join(WD, "aws_config"), "AWS_PRO
 ENV.pop("AWS_SESSION_TOKEN", None); ENV.pop("AWS_ACCESS_KEY_ID", None); ENV.pop("AWS_SECRET_ACCESS_KEY", None)
 
 
+def _retry(fn, what):
+    """devdsk's home file system intermittently fails with OSError 38 (ENOSYS); it killed this watchdog on 12/7 and
+    again on 12/8 14:43 UTC (N02 then went 4 h without worker resubmission). Retry instead of dying."""
+    for k in range(6):
+        try:
+            return fn()
+        except OSError as e:
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), f"{what}: {e!r}, retry {k + 1}", flush=True)
+            time.sleep(5 * (k + 1))
+    return fn()
+
+
+def load_json(path, default=None):
+    def f():
+        if not os.path.exists(path):
+            return default
+        with open(path) as fh:
+            return json.load(fh)
+    return _retry(f, f"read {path}")
+
+
+def dump_json(path, obj, **kw):
+    def f():
+        with open(path + ".tmp", "w") as fh:
+            json.dump(obj, fh, **kw)
+        os.replace(path + ".tmp", path)
+    return _retry(f, f"write {path}")
+
+
 def sh(cmd, **kw):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, env=ENV, **kw)
 
@@ -87,7 +116,7 @@ def job_status(name):
 def resume_trainers(args):
     if not os.path.exists(args.resume_file):
         return
-    entries = json.load(open(args.resume_file))
+    entries = load_json(args.resume_file, [])
     changed = False
     for e in entries:
         run = e["run"]
@@ -124,7 +153,7 @@ def resume_trainers(args):
         if ok:
             chain.append(nxt); changed = True
     if changed:
-        json.dump(entries, open(args.resume_file, "w"), indent=1)
+        dump_json(args.resume_file, entries, indent=1)
 
 
 def retire_workers(args):
@@ -134,7 +163,7 @@ def retire_workers(args):
     model load only. Entries stay until the stop is confirmed."""
     if not os.path.exists(args.retire_file):
         return
-    entries = json.load(open(args.retire_file))
+    entries = load_json(args.retire_file, [])
     left = []
     for e in entries:
         hb = sh(f"aws s3 cp '{EG}/judge_claims/{e['prefix']}/_hb/{e['after']}' - 2>/dev/null").stdout.strip()
@@ -150,7 +179,7 @@ def retire_workers(args):
                 continue
         left.append(e)
     if len(left) != len(entries):
-        json.dump(left, open(args.retire_file, "w"), indent=1)
+        dump_json(args.retire_file, left, indent=1)
 
 
 def main():
@@ -159,7 +188,7 @@ def main():
     ap.add_argument("--repo", default=os.path.join(HOME, "projects", "aime-llm-judge"))
     ap.add_argument("--repo-zma", default=None, help="clean checkout of the zma branch: workers of zma-* prefixes must run its "
                     "judge_vllm.py (ZMA task decoding); the rl checkout would mis-read their tasks as taxonomy verdicts")
-    ap.add_argument("--queue", default="obsidian-2-p5e.48xlarge-us-east-1-tas")
+    ap.add_argument("--queue", default="o2-ermis-p5e-sonic-int-tas", help="queue for new workers (user 12/8 PST: all experiments go to o2-ermis-p5e-sonic-int-tas)")
     ap.add_argument("--nshards", type=int, default=8)
     ap.add_argument("--min-workers", type=int, default=4)
     ap.add_argument("--max-workers", type=int, default=8)
@@ -183,6 +212,17 @@ def main():
     args.urgent_prefix = args.urgent_prefix or ["qn"]
     os.makedirs(WD, exist_ok=True)
     while True:
+        try:
+            tick(args)
+        except Exception as e:      # noqa: BLE001 - keep watching; the error is in the log
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tick failed:", repr(e), flush=True)
+        if args.once:
+            break
+        time.sleep(args.interval)
+
+
+def tick(args):
+    if True:
         resume_trainers(args)
         retire_workers(args)
         for spec in args.prefix:
@@ -190,7 +230,7 @@ def main():
             nshards = int(ns) if ns else args.nshards
             base = "louislzh-aime-jqn" if prefix == "qn" else f"{prefix}-judge"
             state_path = os.path.join(WD, f"{prefix}.workers.json")
-            state = json.load(open(state_path)) if os.path.exists(state_path) else {"workers": [], "counter": 0}
+            state = load_json(state_path, {"workers": [], "counter": 0})
             alive = []
             for w in state["workers"]:
                 st = job_status(w)
@@ -220,10 +260,7 @@ def main():
                     print("  submit", name, "shard", shard, "OK" if ok else "FAILED: " + (r.stdout + r.stderr)[-300:], flush=True)
                     if ok:
                         state["workers"].append(name)
-            json.dump(state, open(state_path, "w"))
-        if args.once:
-            break
-        time.sleep(args.interval)
+            dump_json(state_path, state)
 
 
 if __name__ == "__main__":
