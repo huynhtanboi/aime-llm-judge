@@ -8,7 +8,7 @@
 #               as used by the LBR multi-model runs); TASKS = file name under s3://.../louislzh/aime/judge_in/ (no suffix)
 # env: SHARD (0), NSHARDS (1), TAKE (2: work units a queue worker judges per round), JUDGE_IN (task root; training pods write
 #      to s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/judge_in), THINK (1 = reasoning on [default], 0 = off), TEMP (1.0), MAXTOK (32768), MAXLEN (49152),
-#      CONC (64), QUEUE, PRIORITY (NORMAL), IMAGE, MAX_RESTARTS (40: preempted workers resume their uploaded verdicts)
+#      CONC (64), QUEUE, PRIORITY (LOW: user 12/8 "以后都提交 low priority"; HIGH is refused), IMAGE, MAX_RESTARTS (40: preempted workers resume their uploaded verdicts)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 SHORT=$2 TASKS=$3 LIMIT=${4:-}
@@ -32,7 +32,7 @@ case $SHORT in
 esac
 export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || echo "$OFF")
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} IMAGE=${IMAGE:-$R:louislzh-lbr-v1} MAX_RESTARTS=${MAX_RESTARTS:-40}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-LOW} IMAGE=${IMAGE:-$R:louislzh-lbr-v1} MAX_RESTARTS=${MAX_RESTARTS:-40}
 export QUEUE_PREFIX=${QUEUE_PREFIX:-} JUDGE_IN=${JUDGE_IN:-} IDLE_MIN=${IDLE_MIN:-20} TAKE=${TAKE:-2} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
 [ "$IDLE_MIN" -le 60 ] || { echo "IDLE_MIN $IDLE_MIN > 60: capped at 60 (platform stops jobs idle ~2 h)" >&2; export IDLE_MIN=60; }
 [ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }

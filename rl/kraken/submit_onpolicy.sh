@@ -5,14 +5,14 @@
 #   TRAIN_ARGS like "--judge-prefix q4 --judge-shards 4 --chunk-problems 48 --steps-per-chunk 6 --group-size 16 --steps 200"
 #   e.g. rl/kraken/submit_onpolicy.sh louislzh-aime-op-answer-s0 Qwen3.5-9B answer 0
 #        rl/kraken/submit_onpolicy.sh louislzh-aime-op-smoke Qwen3.5-9B answer 0 "--steps 2 --group-size 8 --sample-problems 4 --problems-per-step 2 --max-tokens 2048 --eval-every 2 --eval-n 8 --eval-limit 4 --ckpt-every 2"
-# env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (40, the platform maximum: preemptions resume from the last
+# env: QUEUE (o2-sonic-p5en-iad210), PRIORITY (LOW: user 12/8 "以后都提交 low priority"; HIGH is refused), NGPU (8), MAX_RESTARTS (40, the platform maximum: preemptions resume from the last
 #      checkpoint), RESUME_JOB (continue from an earlier job's latest checkpoint), RUN_TAG (judge task prefix to inherit; default:
 #      the predecessor's), BRANCH_FROM=<job>:<step> (start a NEW run from that job's checkpoint: own run tag, fresh chunks;
 #      e.g. partial credit for 48 steps then clean_pen), IMAGE. Only sonic/ermis queues.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 RULE=$3 SEED=${4:-0} TRAIN_ARGS=${5:-}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-} RUN_TAG=${RUN_TAG:-} BRANCH_FROM=${BRANCH_FROM:-}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-LOW} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-40} RESUME_JOB=${RESUME_JOB:-} RUN_TAG=${RUN_TAG:-} BRANCH_FROM=${BRANCH_FROM:-}
 case "$QUEUE" in *ap-south-1*) REG=ap-south-1;; *) REG=us-east-1;; esac   # the image must live in the node pool's region (same tag in both)
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.$REG.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }

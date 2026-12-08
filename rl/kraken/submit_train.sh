@@ -6,7 +6,7 @@
 #   TRAIN_JOB=louislzh-aime-tr-c-q9b-v1 rl/kraken/submit_train.sh louislzh-aime-ev-c-q9b-s0 Qwen3.5-9B louislzh-aime-ro-q9b-v1 C
 # MODEL: dir under .../lbr/models or an s3:// checkpoint dir; ROLLOUT_RUN: one or several run names (quoted, space-separated).
 # env: NEXT_ROLLOUT / NEXT_N / NEXT_SEED (generate the next round's buffer after evaluation);
-#      QUEUE (default o2-ermis-p5en-iad210-novatts: 8 x H200), PRIORITY (NORMAL), NGPU (8), MAX_RESTARTS (3), IMAGE;
+#      QUEUE (default o2-ermis-p5en-iad210-novatts: 8 x H200), PRIORITY (LOW: user 12/8 "以后都提交 low priority"; HIGH is refused), NGPU (8), MAX_RESTARTS (3), IMAGE;
 #      evaluation protocol: EVAL_N (32), EVAL_TASKS (AIME 2024-2026 + 2018-2020), EVAL_TAG (eval32), EVAL_CKPTS, EVAL_LIMIT.
 #      Only sonic and ermis queues; never pulsar.
 # Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/train/${TRAIN_JOB:-NAME}/
@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 ROLLOUT_RUN=$3 SETTING=$4 TRAIN_ARGS=${5:-} TRAIN_JOB=${TRAIN_JOB:-}
 export NEXT_ROLLOUT=${NEXT_ROLLOUT:-} NEXT_N=${NEXT_N:-16} NEXT_SEED=${NEXT_SEED:-0}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-3}
+export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-LOW} NGPU=${NGPU:-8} MAX_RESTARTS=${MAX_RESTARTS:-3}
 export EVAL_N=${EVAL_N:-32} EVAL_TAG=${EVAL_TAG:-eval32} EVAL_CKPTS=${EVAL_CKPTS:-} EVAL_LIMIT=${EVAL_LIMIT:-}
 export EVAL_TASKS=${EVAL_TASKS:-"eval=data/problems/aime_2024_2026.jsonl eval18=data/problems/aime_2018_2020.jsonl"}
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}

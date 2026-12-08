@@ -39,7 +39,7 @@ def plan(config, name, config_path, baseline=False, kind='all'):
                    'JUDGE_IN': EGRESS + '/judge_in', 'THINK': '1',
                    'TEMP': str(api['temperature']), 'MAXTOK': str(api['max_tokens']),
                    'NSHARDS': str(cloud['judge_shards']), 'SHARD': str(i % cloud['judge_shards']),
-                   'IDLE_MIN': '60', 'TAKE': '2', 'PRIORITY': 'NORMAL',
+                   'IDLE_MIN': '60', 'TAKE': '2', 'PRIORITY': 'LOW',
                    # 16k-token solutions + the 8k judge prompt + 32k thinking output exceed the 49k default context
                    'MAXLEN': str(max(65536, api['max_tokens'] + 32768))}
             # kimi26dp (TP=1 x DP=8 + expert parallel): Kimi's MLA KV cache is replicated under TP=8, which cut the
@@ -60,7 +60,7 @@ def plan(config, name, config_path, baseline=False, kind='all'):
             args += ['--cpu-offload', '--vllm-sleep', '--gpu-mem', '0.85', '--max-num-seqs', '64']
         else:
             args += ['--vllm-sleep', '--gpu-mem', '0.45']
-        jobs.append({'kind': 'train', 'env': {'QUEUE': cloud['training_queue'], 'PRIORITY': 'NORMAL'},
+        jobs.append({'kind': 'train', 'env': {'QUEUE': cloud['training_queue'], 'PRIORITY': 'LOW'},
                      'command': ['bash', 'rl/kraken/submit_onpolicy.sh', name, cloud['solver_model'],
                                  'answer', str(config['seed']), ' '.join(args)]})
     return jobs
