@@ -66,9 +66,15 @@ hb
 UP=$!
 trap 'kill $UP 2>/dev/null || true' EXIT
 
+SKIP_CTL=$S_US/aime/judge_ctl/${QUEUE_PREFIX:-none}.skip   # optional control file, writable from devdsk (the egress bucket is not)
 list_tasks() {   # names of the task files to consider, in order
   if [ -n "${QUEUE_PREFIX:-}" ]; then
-    { aws s3 ls "$IN/" 2>/dev/null || true; } | awk '{print $4}' | { grep '\.jsonl\.gz$' || true; } | sed 's/\.jsonl\.gz$//' | sort
+    # $SKIP_CTL: extended regexes, one per line (# comments), of task names the workers of this queue leave alone, read
+    # every round. Used to pause the judging of a paused run without restarting workers (12/8: one 1,200-judgement
+    # Block chunk of a paused run would otherwise be taken by every N02 worker's own-shard pass).
+    local skip; skip=$({ aws s3 cp "$SKIP_CTL" - 2>/dev/null || true; } | { grep -Ev '^[[:space:]]*(#|$)' || true; } | paste -sd'|' -)
+    { aws s3 ls "$IN/" 2>/dev/null || true; } | awk '{print $4}' | { grep '\.jsonl\.gz$' || true; } | sed 's/\.jsonl\.gz$//' | sort |
+      { if [ -n "$skip" ]; then grep -Ev -- "$skip" || true; else cat; fi; }
   else
     for t in $TASKS; do echo "$t"; done
   fi
