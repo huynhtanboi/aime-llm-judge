@@ -265,6 +265,53 @@ Hard gate 奖励（GC 1 / SC 0 / IC 0）不加 KL 时，策略找到的捷径是
 
 Fresh + Hard gate + 无 KL 的"写短"崩塌本身是一条要写进论文限制/分析的结果（PLAN_N §6.4 的"受奖励诱导的文风"），pilot 的 48 轮 dev 输出已存，之后判过程质量看这 2k token 的解答判官是不是真的判它们干净。
 
+## 5k. 12/6：Kimi K3 自部署作为第四个判官候选（用户：不用 API，本地部署）
+
+K3（12/1 发布）：2.8T 参数、激活 104B（K2.6 的 3 倍多）、MXFP4 权重 **1.56 TB**、永远开思考（`reasoning_effort` low/high/max）。vLLM 官方 recipe 的最低显存 1680 GB：一个 8×H200 节点 1128 GB、8×B200 节点 1440 GB 都不够，**每个 K3 实例要两个节点**（TP8 × PP2）。中转站没有 K3 通道。
+
+可行性检查（12/6 晚）：
+
+| 项目 | 结果 |
+|---|---|
+| 权重 | 从 HF 镜像到 `s3://agi-dataprep-us-east-1/louislzh/lbr/models/Kimi-K3/`，`~/lamx/k3/mirror_k3.py` 边下边传、可断点续传；12/6 22:00–23:20 UTC 完成（1.56 TB，96 个分片，约 80 分钟） |
+| vLLM 支持 | PyPI 的 vLLM **0.34.0** 原生含 `vllm/models/kimi_k3`（KDA 内核 `_flashkda_C`）；但它依赖 torch 2.14.0 = **CUDA 13**，节点驱动需 ≥ r580。官方说法：cu129 主机要自己从 K3 分支编 vLLM。**探针结果（12/6 22:36 UTC）：H200 节点驱动 580.167.08、CUDA 13.0**（容器内 nvcc 12.9、torch 2.9.1+cu128），满足 torch 2.14 / vLLM 0.34 的 CUDA 13 要求，可直接用 PyPI wheel |
+| 多节点任务 | Kraken 支持（项目里有 4–6 副本的 `pytorchConfig` 任务：`replicaCount`/`nodeCount` + elastic policy）。我们的判官 pod 要改成两副本：rank 0 起 Ray head + `vllm serve -tp 8 -pp 2`，rank 1 起 Ray worker。没做过，是最大的未知 |
+| 离线 wheel | 节点无外网；要在 devdsk 用 `pip download`（py3.12、manylinux）打一套 0.34.0 + torch 2.14 + flashinfer 0.7.3 的 wheelhouse 传 S3，像 0.30.0 那套一样 |
+
+计划（不占 N02 的判官节点，zma 排在后面）：
+1. ~~探针拿到驱动版本~~ 驱动 580 / CUDA 13 → 走 PyPI vLLM 0.34.0 + torch 2.14 wheel，不用自己编；
+2. 打 wheelhouse，单节点先验证 import + KDA 内核能跑（用 K2.6 小任务不行，K3 必须双节点才能加载；单节点只验证环境）；
+3. 两副本 pod 脚本 `pod_judge_k3.sh` + `submit_judge.sh` 新增 `kimik3`（TP8 × PP2，Ray 跨节点）；
+4. smoke：判 50 份，测三档 reasoning_effort 的吞吐和输出长度；
+5. 判人工标注池 584 份 → 第四个候选，等人工标签一起裁。
+
+预期：一个双节点实例的吞吐低于一个 K2.6 节点（激活参数 3 倍）；K3 适合做终点独立评审（一次性几千到两万份），不适合做训练判官。估计 2–4 天到能判，驱动/CUDA 不匹配是主要失败风险。
+
+## 5l. 12/6–12/8：N02 判官臂为什么慢、修了什么、新的提交规则
+
+**进度（12/8 11:00 UTC，提交后 56 小时）**：Hard gate 三个种子在第 18 / 18 / 17 轮，组内置乱在第 14 / 10 / 7 轮（共 144 轮）。判官在岗时一轮判定的中位数是 84 分钟（12/6–12/8 判完的 84 个任务，四分位 67–98 分钟，当时 8 个 worker），加上生成和更新约 100 分钟一轮；实际只有每天 7–8 轮，因为 56 小时里有一半以上没有判官。
+
+**慢的原因，按损失大小**：
+
+| 原因 | 现象 | 处置 |
+|---|---|---|
+| 判官 worker 拿不到 / 保不住 H200 节点 | 三次断供：12/5–12/6 worker 闲置退出后没人重提（约 13 小时）；12/7 被抢占（约 8 小时）；12/8 00:30–10:50 UTC 上一批 worker 被抢占，看门狗 02:07 提交的 4 个排队到 10:20 才拿到节点。H200 队列 220 个节点里 50–160 个是用户自己的 `er-*` 任务 | devdsk 看门狗（`rl/kraken/judge_watchdog.py`，每 10 分钟）：队列里有超过 20 分钟没人认领的任务且在岗 worker 不足就补提；trainer 被平台按闲置停掉后自动续跑 |
+| worker 启动后先扫一遍所有历史任务 | 每个 (任务, 分片) 单独一次 `aws s3 ls` 查 `.done`：`qn` 队列 370 个任务文件 × 8 分片 ≈ 3,000 次，**每次启动或被抢占后 35 分钟以上才开始认领**（12/8：10:20 拿到节点，10:50 模型加载完，11:05 仍无认领） | 改成每轮一次递归列表（实测 4 秒）。已在跑的 worker 是旧代码，替换后生效 |
+| `TAKE=2`：每个 worker 一个请求池只接 2 个分片 | N02 一个分片约 13 份判定，一个池只有约 27 个并发请求，而 `kimi26dp` 档位按 160 并发配置；6 条 run 的 48 个分片，4 个 worker 要 6 个池（每池 25–35 分钟）才判完一轮 | 看门狗新提交的 worker 用 `TAKE=8`（单 worker 的队列取全部分片）。**在岗的 4 个旧 worker 还没换掉**：11:18 UTC 提到 H200 nodepool 队列的 4 个替换 worker 3 分钟内拿到节点，9–17 分钟后就被抢占（Kimi 下载加加载要 15–25 分钟，还没开始判）。留 1 个（`jqn-wd5`）在 nodepool 队列排着做观察，另外 3 个撤掉，旧 worker 继续按 `TAKE=2` 判。看门狗有先起后停的替换功能（`~/lamx/wd/retire.json`：新 worker 上传过判定才停旧的），判官放哪个队列定下来后再用。`TAKE=8` 的效果待测 |
+| 任务按名字排序 + `TAKE=2` | `n02-h-*` 总排在 `n02-hpi-*` 前面，组内置乱三条落后 4–11 轮，trainer 占着 A100 节点空等 | `TAKE=8` 后每个 worker 先在所有未完成任务上各取自己的分片，六条 run 同步推进 |
+| Fresh 调度前 24 轮没有 checkpoint | trainer 每次被驱逐都从第 0 轮重放已存的 chunk 和判定（只做更新，不重新采样/判定），实测每轮约 2.3 分钟（更新 100 秒 + 权重同步 28 秒），第 18 轮被驱逐连同启动要重放约 1 小时 | 未改（checkpoint 是 9B 的 fp32 权重 + Adam，频繁上传代价大）；过了第 24 轮后影响变小 |
+| Block Hard gate 两条在第一个 checkpoint 前被停 | 续跑的 pod 因"拒绝从头开始"直接退出，40 次重启 × 6 次重提全部空转（12/8 发现） | `ALLOW_FRESH=1`：同一个 run tag 从第 0 步重放已存 chunk；看门狗连续 3 次 FAILED 就停止重提 |
+
+**暂停判定的开关**：`s3://agi-dataprep-us-east-1/louislzh/aime/judge_ctl/<队列前缀>.skip`，每行一个任务名正则，worker 每轮重读。devdsk 对 egress 桶没有写权限（移动/删除任务文件会 AccessDenied），所以用这个文件让 worker 跳过已暂停 run 的任务；现在的内容是 `n05-blkh-`（Block Hard gate 有一个 1,200 份判定的 chunk 留在队列里）。**恢复 Block Hard gate 时要先删掉这一行。**
+
+**用户 12/8 的提交规则**（之后所有提交都按这个来）：
+- 优先级：不紧急的 LOW，紧急的 NORMAL，不用 HIGH。本项目里 N02 的 trainer 和它的 `qn` 判官 worker 算紧急，其余（zma 三个实验、N03、N05、K3、探针）都是 LOW。这个划分是我定的。
+- 队列：提交到 nodepool 队列 `obsidian-2-p4d.24xlarge-us-east-1-tas`（A100）/ `obsidian-2-p5e.48xlarge-us-east-1-tas`（H200）。这两个是 SYSTEM 队列（配额 4 / 3 个节点，队列优先级 0），任务用的是别的队列借出的空闲节点，最先被抢占。规则之前提交、还在跑的任务留在 Sonic 队列。
+- 不同时占太多节点：暂停了 N05 Block Hard gate × 3（续跑信息在 `~/lamx/wd/resume_paused_blkh.json`）和 zma 的 exp02，zma 每条 run 的 Kimi worker 从 2 个减到 1 个。12/8 11:00 UTC 占用 19 个节点：A100 8 个（N02 × 6、zma exp01、zma outcome 基线）、H200 11 个（N02 判官 4、exp01 判官 1、exp03 trainer 3 + 判官 3）。
+- 能在 A100 上跑的都在 A100；H200 只给 Kimi 判官和 exp03 的 trainer（25k token 的上下文在 40 GB 上反向传播 OOM）。
+
+**对时间表的含义**：N02 判官臂还剩约 126 轮（Hard gate）到 137 轮（组内置乱最慢的种子）。按判官一直在岗、每轮 100 分钟算是 9–10 天；按 12/6–12/8 的实际速度是 16 天以上。能不能在 12 月下旬出 N02 的结果，取决于 4 个判官节点能不能保住，以及 `TAKE=8` 的实测效果。nodepool 队列用的是借来的节点，12/8 这次 9–17 分钟就被收回，加载要 15–25 分钟的 Kimi worker 在里面可能一直跑不起来；N02 的判官 worker 放哪个队列需要用户定。
+
 ## 6. 还没做完的（阻止 G0 的打 ★）
 - ~~A100 冒烟~~ 通过（§5b）。
 - ★ pilot：lr ∈ {1e-6, 2e-6} × KL ∈ {0, 0.01}，O/H 各 1 种子 48 轮，共 8 条（PLAN_N §10.4）；H 用当前判官 prompt。
