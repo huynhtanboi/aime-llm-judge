@@ -4,12 +4,12 @@
 #   e.g. rl/kraken/submit_rollout.sh louislzh-aime-ro-smoke Qwen3.5-4B "train=rl/data/train_pool.jsonl" 4 8192 16
 # MODEL: a dir under s3://agi-dataprep-us-east-1/louislzh/lbr/models, or an s3:// checkpoint dir of a training job.
 # env: SEED, SAMPLE_OFFSET (extend an earlier buffer: offset = its G), QUEUE (default o2-speech-p4-iad-sonic-tas = 8 x A100 40GB),
-#      PRIORITY (default NORMAL: one node), NGPU (8), SEED (0), IMAGE
+#      PRIORITY (default LOW, user 12/8), NGPU (8), SEED (0), IMAGE
 # Output: s3://obsidian-egress-prod-us-east-1/dataprep-output/louislzh/aime/rollouts/NAME/<task>/shard_*.jsonl.gz
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export NAME=$1 MODEL=$2 TASKS=$3 N=${4:-16} MAXTOK=${5:-8192} LIMIT=${6:-}
-export QUEUE=${QUEUE:-o2-speech-p4-iad-sonic-tas} PRIORITY=${PRIORITY:-NORMAL} NGPU=${NGPU:-8} SEED=${SEED:-0} SAMPLE_OFFSET=${SAMPLE_OFFSET:-0}
+export QUEUE=${QUEUE:-o2-speech-p4-iad-sonic-tas} PRIORITY=${PRIORITY:-LOW} NGPU=${NGPU:-8} SEED=${SEED:-0} SAMPLE_OFFSET=${SAMPLE_OFFSET:-0}
 export IMAGE=${IMAGE:-390403869367.dkr.ecr.us-east-1.amazonaws.com/agi-dataprep-multi-image-prod:louislzh-lbr-v1}
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 for t in $TASKS; do [ -f "${t#*=}" ] || { echo "missing task file ${t#*=}" >&2; exit 1; }; done
