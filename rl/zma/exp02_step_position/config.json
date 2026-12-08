@@ -43,8 +43,8 @@
     "judge_workers": 4,
     "judge_timeout": 14400,
     "judge_wait_exit": 0,
-    "training_queue": "o2-speech-p4-iad-sonic-tas",
-    "judge_queue": "o2-ermis-p5e-sonic-tas",
+    "training_queue": "obsidian-2-p4d.24xlarge-us-east-1-tas",
+    "judge_queue": "obsidian-2-p5e.48xlarge-us-east-1-tas",
     "solver_model": "Qwen3.5-9B"
   }
 }

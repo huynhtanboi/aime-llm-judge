@@ -32,13 +32,13 @@ case $SHORT in
 esac
 export MODEL TP VLLM_EXTRA=$X CHAT_KWARGS=$([ "$THINK" = 1 ] && echo "$ON" || echo "$OFF")
 export TEMP=${TEMP:-1.0} MAXTOK=${MAXTOK:-32768} MAXLEN=${MAXLEN:-49152} CONC=${CONC:-64} NGPU=${NGPU:-8} SHARD=${SHARD:-0} NSHARDS=${NSHARDS:-1}
-export QUEUE=${QUEUE:-o2-sonic-p5en-iad210} PRIORITY=${PRIORITY:-LOW} IMAGE=${IMAGE:-$R:louislzh-lbr-v1} MAX_RESTARTS=${MAX_RESTARTS:-40}
+export QUEUE=${QUEUE:-obsidian-2-p5e.48xlarge-us-east-1-tas} PRIORITY=${PRIORITY:-LOW} IMAGE=${IMAGE:-$R:louislzh-lbr-v1} MAX_RESTARTS=${MAX_RESTARTS:-40}
 export QUEUE_PREFIX=${QUEUE_PREFIX:-} JUDGE_IN=${JUDGE_IN:-} IDLE_MIN=${IDLE_MIN:-20} TAKE=${TAKE:-2} DP=${DP:-} GPU_UTIL=${GPU_UTIL:-0.90}
 [ "$IDLE_MIN" -le 60 ] || { echo "IDLE_MIN $IDLE_MIN > 60: capped at 60 (platform stops jobs idle ~2 h)" >&2; export IDLE_MIN=60; }
 [ -n "$TASKS$QUEUE_PREFIX" ] || { echo "need TASKS or QUEUE_PREFIX" >&2; exit 1; }
 [ "$PRIORITY" != HIGH ] || { echo "HIGH priority is not allowed" >&2; exit 1; }
 case "$QUEUE" in *pulsar*) echo "pulsar queues are not allowed" >&2; exit 1;; esac
-case "$QUEUE" in *sonic*|*ermis*) ;; *) echo "only sonic and ermis queues are allowed" >&2; exit 1;; esac
+case "$QUEUE" in obsidian-2-p4d.*|obsidian-2-p5e.*|obsidian-2-p6-b200.*|*sonic*|o2-ermis-p6-b200.48xlarge-ap-south-1-nt-tas) ;; *) echo "only the nodepool queues (obsidian-2-<nodepool>) or Sonic's own queues are allowed" >&2; exit 1;; esac
 for t in $TASKS; do aws s3 ls "s3://agi-dataprep-us-east-1/louislzh/aime/judge_in/$t.jsonl.gz" >/dev/null || { echo "no task file $t" >&2; exit 1; }; done
 case "$QUEUE" in *ap-south-1*) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-ap-south-1/louislzh};; *) export S3_MODELS=${S3_MODELS:-s3://agi-dataprep-us-east-1/louislzh};; esac
 CODE_ID=$(bash rl/kraken/sync_code.sh) || { echo "code sync failed" >&2; exit 1; }
