@@ -129,8 +129,8 @@ def resume_trainers(args):
 
 def retire_workers(args):
     """Make-before-break replacement of workers whose settings are fixed at submission (TAKE, code version). Each entry
-    {prefix, stop, after} of the retire file stops job `stop` once worker `after` has a fresh heartbeat (its model is
-    loaded and it is claiming), so the queue keeps its capacity during the swap and the two generations overlap for one
+    {prefix, stop, after} of the retire file stops job `stop` once worker `after` has a fresh heartbeat and has uploaded
+    verdicts (its model is loaded and it is judging), so the queue keeps its capacity during the swap and the two generations overlap for one
     model load only. Entries stay until the stop is confirmed."""
     if not os.path.exists(args.retire_file):
         return
@@ -138,7 +138,10 @@ def retire_workers(args):
     left = []
     for e in entries:
         hb = sh(f"aws s3 cp '{EG}/judge_claims/{e['prefix']}/_hb/{e['after']}' - 2>/dev/null").stdout.strip()
-        if hb.isdigit() and time.time() - int(hb) < 900:
+        # a heartbeat only proves the model server is up; the replacement must also have produced verdicts (uploaded
+        # every 5 min while it judges), otherwise a worker that crashes in its claim loop would retire a working one
+        judging = "verdicts.jsonl" in sh(f"aws s3 ls --recursive '{EG}/judge_out/{e['after']}/'").stdout
+        if hb.isdigit() and time.time() - int(hb) < 900 and judging:
             sh(f"source ~/.lf_env >/dev/null 2>&1; kraken jobs stop -p obsidian -j {e['stop']} 2>&1")
             st = job_status(e["stop"])
             print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "retire", e["stop"], "(replaced by", e["after"] + "):", st,
