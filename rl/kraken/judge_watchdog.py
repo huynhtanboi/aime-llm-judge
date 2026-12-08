@@ -131,7 +131,7 @@ def main():
     ap.add_argument("--repo", default=os.path.join(HOME, "projects", "aime-llm-judge"))
     ap.add_argument("--repo-zma", default=None, help="clean checkout of the zma branch: workers of zma-* prefixes must run its "
                     "judge_vllm.py (ZMA task decoding); the rl checkout would mis-read their tasks as taxonomy verdicts")
-    ap.add_argument("--queue", default="o2-ermis-p5e-sonic-tas")
+    ap.add_argument("--queue", default="obsidian-2-p5e.48xlarge-us-east-1-tas")
     ap.add_argument("--nshards", type=int, default=8)
     ap.add_argument("--min-workers", type=int, default=4)
     ap.add_argument("--max-workers", type=int, default=8)

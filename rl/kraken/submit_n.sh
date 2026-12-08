@@ -6,14 +6,14 @@
 #          c<x>    gate with SC reward x, e.g. c0.5 (FAPO-style), c0.25, c0.75
 #   env:   SCHED=fresh (default: 8 problems x 16, one update per round, 144 rounds) | block (96 x 16 per chunk, 12 fixed
 #          8-problem minibatches, PLAN_N 10.1); LR (2e-6), KL (0), STEPS (144), JUDGE_PREFIX (qn), JUDGE_SHARDS (8),
-#          QUEUE (o2-speech-p4-iad-sonic-tas: 8 x A100 40 GB), plus everything submit_onpolicy.sh takes (RESUME_JOB, RUN_TAG, ...).
+#          QUEUE (obsidian-2-p4d.24xlarge-us-east-1-tas: 8 x A100 40 GB), plus everything submit_onpolicy.sh takes (RESUME_JOB, RUN_TAG, ...).
 # Everything that defines the protocol is fixed HERE so that runs differ only in COND / SEED / the pilot's LR, KL and SCHED.
 # Hardware arguments (--cpu-offload --vllm-sleep --gpu-mem --max-num-seqs) do not change the computation.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 NAME=$1 COND=$2 SEED=${3:-0} EXTRA=${4:-}
 SCHED=${SCHED:-fresh} LR=${LR:-2e-6} KL=${KL:-0} STEPS=${STEPS:-144} JUDGE_PREFIX=${JUDGE_PREFIX:-qn} JUDGE_SHARDS=${JUDGE_SHARDS:-8}
-export QUEUE=${QUEUE:-o2-speech-p4-iad-sonic-tas}
+export QUEUE=${QUEUE:-obsidian-2-p4d.24xlarge-us-east-1-tas}
 
 PROTO="--problems rl/data/splits/train_v1.jsonl --eval-task dev=rl/data/splits/dev_v1.jsonl:8 --eval-n 8
   --problems-per-step 8 --group-size 16 --max-tokens 16384 --adv-norm none --loss-denom fixed --minibatch fixed
