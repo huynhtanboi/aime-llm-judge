@@ -129,6 +129,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prefix", action="append", required=True, help="judge queue prefix, optionally prefix:nshards (repeatable)")
     ap.add_argument("--repo", default=os.path.join(HOME, "projects", "aime-llm-judge"))
+    ap.add_argument("--repo-zma", default=None, help="clean checkout of the zma branch: workers of zma-* prefixes must run its "
+                    "judge_vllm.py (ZMA task decoding); the rl checkout would mis-read their tasks as taxonomy verdicts")
     ap.add_argument("--queue", default="o2-ermis-p5e-sonic-tas")
     ap.add_argument("--nshards", type=int, default=8)
     ap.add_argument("--min-workers", type=int, default=4)
@@ -166,9 +168,12 @@ def main():
                     state["counter"] += 1
                     name = f"{base}-wd{state['counter']}"
                     shard = (state["counter"] - 1) % nshards
-                    cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{args.repo}' && QUEUE={args.queue} QUEUE_PREFIX={prefix} "
-                           f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE=2 IDLE_MIN=60 MAXLEN=65536 "
-                           f"MAXTOK=32768 THINK=1 bash rl/kraken/submit_judge.sh {name} kimi26dp ''")
+                    repo = args.repo_zma if (prefix.startswith("zma-") and args.repo_zma) else args.repo
+                    # zma exp02 judgements need the 64k output budget its config asks for
+                    maxtok = 65536 if "-e02-" in prefix else 32768
+                    cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{repo}' && QUEUE={args.queue} QUEUE_PREFIX={prefix} "
+                           f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE=2 IDLE_MIN=60 MAXLEN={maxtok + 32768} "
+                           f"MAXTOK={maxtok} THINK=1 bash rl/kraken/submit_judge.sh {name} kimi26dp ''")
                     r = sh(cmd)
                     ok = "Successfully submitted" in r.stdout
                     print("  submit", name, "shard", shard, "OK" if ok else "FAILED: " + (r.stdout + r.stderr)[-300:], flush=True)
