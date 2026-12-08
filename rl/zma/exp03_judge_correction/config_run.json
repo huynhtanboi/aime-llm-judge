@@ -36,7 +36,7 @@
   "cloud": {
     "judge_prefix": "zma-judge-correction",
     "judge_shards": 4,
-    "judge_workers": 2,
+    "judge_workers": 1,
     "judge_timeout": 14400,
     "judge_wait_exit": 0,
     "training_queue": "obsidian-2-p5e.48xlarge-us-east-1-tas",

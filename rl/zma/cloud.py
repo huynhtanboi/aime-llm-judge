@@ -34,12 +34,15 @@ def plan(config, name, config_path, baseline=False, kind='all'):
     needs_workers = not baseline and (not correction or config['feedback_arm'] == 'kimi'
                                      or 'kimi' in config['eval_feedback_arms'])
     if needs_workers and kind in ('all', 'workers'):
+        # units a worker judges per request pool: all of its share. With TAKE=2 a single worker needed two pools for a
+        # 4-shard task and fed its server ~10 concurrent requests where the kimi26dp profile is sized for 160 (12/8).
+        take = max(2, -(-cloud['judge_shards'] // cloud['judge_workers']))
         for i in range(cloud['judge_workers']):
             env = {'QUEUE': cloud['judge_queue'], 'QUEUE_PREFIX': cloud['judge_prefix'],
                    'JUDGE_IN': EGRESS + '/judge_in', 'THINK': '1',
                    'TEMP': str(api['temperature']), 'MAXTOK': str(api['max_tokens']),
                    'NSHARDS': str(cloud['judge_shards']), 'SHARD': str(i % cloud['judge_shards']),
-                   'IDLE_MIN': '60', 'TAKE': '2', 'PRIORITY': 'LOW',
+                   'IDLE_MIN': '60', 'TAKE': str(take), 'PRIORITY': 'LOW',
                    # 16k-token solutions + the 8k judge prompt + 32k thinking output exceed the 49k default context
                    'MAXLEN': str(max(65536, api['max_tokens'] + 32768))}
             # kimi26dp (TP=1 x DP=8 + expert parallel): Kimi's MLA KV cache is replicated under TP=8, which cut the
