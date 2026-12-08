@@ -10,7 +10,8 @@ workers = jobs named <worker-base>-* (recorded in ~/lamx/wd/<prefix>.workers) wh
 QUEUED/RESTARTING. If OPEN tasks exist and live workers < --min-workers, submit the difference (round-robin shards) via
 rl/kraken/submit_judge.sh from --repo (a clean checkout; sync_code refuses dirty trees). AWS credentials come from
 AWS_CONFIG_FILE=~/lamx/wd/aws_config, whose profile uses `ada credentials print` as credential_process (needs a valid
-Midway cookie: run mwinit daily). Never touches trainers; never submits to queues other than the sonic H200/B200 ones.
+Midway cookie: run mwinit daily). Trainers are only resubmitted (--resume-file), never stopped; the only jobs it stops
+are old workers listed in --retire-file once their replacement is up. Workers go to --queue (the H200 nodepool queue).
 """
 import argparse
 import json
@@ -126,6 +127,29 @@ def resume_trainers(args):
         json.dump(entries, open(args.resume_file, "w"), indent=1)
 
 
+def retire_workers(args):
+    """Make-before-break replacement of workers whose settings are fixed at submission (TAKE, code version). Each entry
+    {prefix, stop, after} of the retire file stops job `stop` once worker `after` has a fresh heartbeat (its model is
+    loaded and it is claiming), so the queue keeps its capacity during the swap and the two generations overlap for one
+    model load only. Entries stay until the stop is confirmed."""
+    if not os.path.exists(args.retire_file):
+        return
+    entries = json.load(open(args.retire_file))
+    left = []
+    for e in entries:
+        hb = sh(f"aws s3 cp '{EG}/judge_claims/{e['prefix']}/_hb/{e['after']}' - 2>/dev/null").stdout.strip()
+        if hb.isdigit() and time.time() - int(hb) < 900:
+            sh(f"source ~/.lf_env >/dev/null 2>&1; kraken jobs stop -p obsidian -j {e['stop']} 2>&1")
+            st = job_status(e["stop"])
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "retire", e["stop"], "(replaced by", e["after"] + "):", st,
+                  flush=True)
+            if st in ("STOPPED", "STOPPING", "FAILED", "SUCCEEDED"):
+                continue
+        left.append(e)
+    if len(left) != len(entries):
+        json.dump(left, open(args.retire_file, "w"), indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prefix", action="append", required=True, help="judge queue prefix, optionally prefix:nshards (repeatable)")
@@ -141,6 +165,12 @@ def main():
     ap.add_argument("--urgent-prefix", action="append", default=None,
                     help="judge prefixes of urgent experiments (default: qn = N02): their workers are submitted at NORMAL "
                     "priority, all others at LOW (user 12/8: non-urgent LOW, urgent NORMAL)")
+    ap.add_argument("--take", type=int, default=8,
+                    help="units (task, shard) a worker of a multi-worker queue judges per request pool. The old value 2 fed "
+                    "the Kimi server ~27 concurrent N02 requests (13 per unit) where the kimi26dp profile is sized for 160, "
+                    "and six open tasks needed six pool rounds with four workers (12/8). Single-worker queues take --nshards")
+    ap.add_argument("--retire-file", default=os.path.join(WD, "retire.json"),
+                    help="JSON list of {prefix, stop, after}: stop worker job `stop` once worker `after` has a fresh heartbeat")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--resume-file", default=os.path.join(WD, "resume.json"),
                     help="JSON list of PLAN_N trainer runs to keep alive: {run, cond, seed, sched, queue, extra}. When the "
@@ -151,6 +181,7 @@ def main():
     os.makedirs(WD, exist_ok=True)
     while True:
         resume_trainers(args)
+        retire_workers(args)
         for spec in args.prefix:
             prefix, _, ns = spec.partition(":")
             nshards = int(ns) if ns else args.nshards
@@ -177,8 +208,9 @@ def main():
                     # zma exp02 judgements need the 64k output budget its config asks for
                     maxtok = 65536 if "-e02-" in prefix else 32768
                     prio = "NORMAL" if prefix in args.urgent_prefix else "LOW"
+                    take = nshards if want == 1 else args.take
                     cmd = (f"source ~/.lf_env >/dev/null 2>&1; cd '{repo}' && PRIORITY={prio} QUEUE={args.queue} QUEUE_PREFIX={prefix} "
-                           f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE=2 IDLE_MIN=60 MAXLEN={maxtok + 32768} "
+                           f"JUDGE_IN={EG}/judge_in SHARD={shard} NSHARDS={nshards} TAKE={take} IDLE_MIN=60 MAXLEN={maxtok + 32768} "
                            f"MAXTOK={maxtok} THINK=1 bash rl/kraken/submit_judge.sh {name} kimi26dp ''")
                     r = sh(cmd)
                     ok = "Successfully submitted" in r.stdout
